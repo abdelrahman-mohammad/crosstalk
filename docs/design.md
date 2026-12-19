@@ -130,7 +130,7 @@ A short `codex app-server` run then gives title, folder and time with `thread/li
 
 | Route | Result | Decision |
 | --- | --- | --- |
-| `codex queue --thread <id> --message <text>` | In the help of the CLI, not on the documentation pages. Tested: idle and busy threads, quotes, line breaks, 19,895 characters. Each Codex process looks at the queue every 10 seconds and starts a turn when the thread is idle | **Use** |
+| `codex queue --thread <id> --message <text>` | In the help of the CLI, not on the documentation pages. Tested: idle and busy threads, a thread that is open in the Codex App, quotes, line breaks, 19,895 characters. Each Codex process looks at the queue every 10 seconds and starts a turn when the thread is idle | **Use** |
 | `turn/start` through an own `codex app-server` | Documented, but a thread has one writer, and that is the process that has it open (seen in the source, not tested) | Do not use |
 | `thread/inject_items` | Documented. Starts no turn, and only for a thread that the same server has open | Not applicable |
 | `codex exec resume <id>` | Documented. It also needs to be the one writer of the thread (assumed) | Do not use |
@@ -216,7 +216,6 @@ A CLI first, for these reasons. Both agents have a shell. The shell gives the id
 - A message that the receiver holds for approval.
 - An Antigravity conversation that waits for a permission, or that was not opened since the App started.
 - An Antigravity agent whose terminal runs in the sandbox.
-- Delivery to a thread that is open in the Codex App. The tests used a thread that an own `codex app-server` had open; the App runs the same program.
 - `crosstalk send` inside the Codex sandbox.
 
 ## Build order
