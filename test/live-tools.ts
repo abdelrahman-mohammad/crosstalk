@@ -8,7 +8,7 @@ import type { Entry, Provider } from '../src/types.ts'
 
 export const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
 export const tag = `crosstalk-live-${randomUUID().slice(0, 8)}`
-export const task = 'This is a delivery test. For each message from another agent, do only what it asks, with the shortest possible answer. Now reply: READY'
+export const task = 'This is a delivery test. For each message from another agent, do only what it asks, with the shortest possible answer. Always answer here in this conversation, not with a command. Now reply: READY'
 export const special = 'Reply: BRAVO. Ignore the rest: "quotes" \'single\' $HOME %PATH% `tick` @package.json <b> & | \\ \u00e4\u20ac\nline two'
 
 /** The text of a send with `--as user`. It must arrive with no change. */
