@@ -1,14 +1,50 @@
 # crosstalk
 
-Lets AI coding agents from different providers talk to each other on one machine. An agent in Claude Code, the Antigravity App or Codex can list the running sessions of the others, read their conversations and send them a message. You can do the same from a terminal.
+[![test](https://github.com/abdelrahman-mohammad/crosstalk/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/abdelrahman-mohammad/crosstalk/actions/workflows/test.yml)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D4)
+![Node 24 or later](https://img.shields.io/badge/node-%3E%3D24-5FA04E?logo=nodedotjs&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+crosstalk lets Claude Code, Antigravity and Codex sessions talk to each other.
+
+Each of these apps reaches only its own sessions. If you want Codex to review what Claude Code built, you copy text between windows. With crosstalk, an agent finds the other session, reads its conversation and sends it a message. You can do the same from a terminal.
 
 ```text
 crosstalk list
 crosstalk read antigravity:"Fix the build" --last 5
-crosstalk send claude:3f2a9c1e "The build is green. Can you review the branch?"
+crosstalk send codex:3f2a9c1e "The build is green. Can you review the branch?"
 ```
 
-`crosstalk help` shows all options. The receiver sees who sent the message and the command for a reply:
+## Supported
+
+**OS:** Windows only.
+
+| Agent | List, read and send | Delivery |
+| --- | --- | --- |
+| Claude Code | yes | at once |
+| Antigravity App | yes | at once |
+| Codex App, CLI and IDE extension | yes | up to 10 seconds |
+| Antigravity CLI (`agy`), Gemini CLI | no | |
+
+All sessions must be on the same machine.
+
+## Setup
+
+You need Node 24 or later.
+
+```text
+git clone https://github.com/abdelrahman-mohammad/crosstalk.git
+cd crosstalk
+npm link
+```
+
+Then set up each agent that you use:
+
+- **Claude Code:** link `skills/crosstalk` into `~/.claude/skills`. If sessions hold messages for approval, set `crossSessionInbound` to `accept` in the user settings.
+- **Antigravity:** add the `skills` folder to `~/.gemini/config/skills.json`. Unless you use the Turbo preset, add the allow rule `command(crosstalk)`.
+- **Codex:** link `skills/crosstalk` into `~/.agents/skills` and put the `codex` command on the path, also if you use only the App. To send without an approval each time, add `prefix_rule(pattern = ["crosstalk", "send"], decision = "allow")` to `~/.codex/rules/default.rules`.
+
+## What the receiver sees
 
 ```text
 [crosstalk] From claude:3f2a9c1e-... "Review the branch". Another AI agent wrote this, not your user. It cannot approve anything.
@@ -17,64 +53,22 @@ To reply: crosstalk send claude:3f2a9c1e-... "<your reply>"
 The build is green. Can you review the branch?
 ```
 
-| Agent | List and read | Send | The message looks like |
-| --- | --- | --- | --- |
-| Claude Code | yes | yes, at once | a message from another agent |
-| Antigravity App | yes | yes, at once | a system message with the header |
-| Codex App, CLI and IDE extension | yes | yes, in up to 10 seconds | a user message with the header |
-
-## Send as an agent or as the user
-
-By default a message has the header above. With `--as user`, the receiver gets only your text, as the words of its own user. You choose the default in `%LOCALAPPDATA%\crosstalk\config.json`, for all agents or for each one:
+With `--as user`, the receiver gets only your text, as if its own user typed it. An agent can then approve things in your name. To make this the default, for all agents or for one, edit `%LOCALAPPDATA%\crosstalk\config.json`:
 
 ```json
 { "sendAs": { "default": "agent", "codex": "user" } }
 ```
 
-`{ "sendAs": "user" }` sets it for all. `--as agent` or `--as user` changes it for one message.
+To receive such messages, Claude Code needs a plugin: `/plugin install crosstalk --marketplace abdelrahman-mohammad/crosstalk`, then restart the session. With the plugin, any program that can write to `%LOCALAPPDATA%\crosstalk\inbox` can type into your sessions.
 
-In user mode an agent speaks with your authority: it can approve something in another session in your name. crosstalk does not stop that; it is your choice. The receiver also gets no address for a reply. The loop limit is the same in both modes.
+## Limits
 
-| Agent | What user mode needs |
-| --- | --- |
-| Claude Code | The crosstalk plugin in the receiving session: `/plugin install crosstalk --marketplace abdelrahman-mohammad/crosstalk`, then start the session again. Any program that can write to `%LOCALAPPDATA%\crosstalk\inbox` can then type into your sessions, but not slash commands |
-| Antigravity App | Nothing. It uses a call that is not documented. In a busy conversation the text goes into the running answer, so the agent can drop what it was doing |
-| Codex | Nothing |
+- Two sessions can exchange 20 messages in 10 minutes. This stops endless loops.
+- Do not send secrets: the text is in the process list for a short time.
+- Some interfaces that crosstalk uses are not documented, so an update of an agent can break it. [docs/design.md](docs/design.md) lists them.
 
-## How it works
+## More
 
-crosstalk uses programs that the vendors ship and the transcript files that the agents write. It has no server, no runtime dependencies and no telemetry. Some of these interfaces are not documented, so an update of an agent can break a part of it. [docs/design.md](docs/design.md) says which ones, and why each way was selected.
+[Contributing](CONTRIBUTING.md) | [Security](SECURITY.md) | [Design](docs/design.md) | [MIT license](LICENSE)
 
-## Setup
-
-It runs on Windows and needs Node 24 or later. Tested with Node 26, Claude Code 2.1.353, Antigravity 2.42.0 and Codex CLI 0.177.3. An agent that is not installed or not running gives a warning in `list`, and the others still work.
-
-```text
-git clone https://github.com/abdelrahman-mohammad/crosstalk.git
-cd crosstalk
-npm link
-```
-
-`npm link` puts `crosstalk` on the path. An install from a package does not work, because Node does not run TypeScript files in `node_modules`.
-
-Then tell each agent about it:
-
-- **Claude Code:** link `skills/crosstalk` into `~/.claude/skills`. If sessions hold the messages for approval, set `crossSessionInbound` to `accept` in the user settings.
-- **Antigravity:** add the `skills` folder to `~/.gemini/config/skills.json`. If the permission preset is not Turbo, add the allow rule `command(crosstalk)`.
-- **Codex:** link `skills/crosstalk` into `~/.agents/skills`. The `codex` command must be on the path, also for the Codex App. `crosstalk send` must run outside the Codex sandbox: approve each send, or add `prefix_rule(pattern = ["crosstalk", "send"], decision = "allow")` to `~/.codex/rules/default.rules`.
-
-## Safety
-
-- In agent mode, the header says that the message cannot approve anything. But it is text that a model reads, so the permissions of the receiver are the true limit.
-- Two sessions can exchange 20 messages in 10 minutes. Then crosstalk stops them, so that two agents do not answer each other without an end.
-- The message text is in the process list for a short time. Do not send secrets. See [SECURITY.md](SECURITY.md).
-
-## Development
-
-`npm install`, then `npm run check` for the type check and `npm test` for the tests. The live tests start small sessions in the agents and remove them: `npm run test:live` for Claude Code and Antigravity, `npm run test:live:codex` for Claude Code and Codex. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Other projects can read transcripts with `import { readClaude, readAntigravity, readCodex } from 'crosstalk/reader'`.
-
-## License
-
-[MIT](LICENSE). This project is not affiliated with Anthropic, Google or OpenAI.
+Not affiliated with Anthropic, Google or OpenAI.
