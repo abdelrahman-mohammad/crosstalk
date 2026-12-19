@@ -19,7 +19,8 @@ try {
   ])
   const id: string = (codexId = created.thread.id)
   await server.call('thread/name/set', { threadId: id, name: tag })
-  await server.call('turn/start', { threadId: id, effort: 'low', input: [{ type: 'text', text: task }] })
+  const ask = (text: string) => server.call('turn/start', { threadId: id, effort: 'low', input: [{ type: 'text', text }] })
+  await ask(`${task} Always answer here in this conversation, not with a command.`)
   claudeId = (await until('the Claude session is in the list', async () => (await claude.list()).find(({ title }) => title === tag))).id
   await Promise.all([waitForEntry(claude, claudeId, 'assistant', 'READY'), waitForEntry(codex, id, 'assistant', 'READY')])
   const listed = await until('the thread is idle', async () => (await codex.list()).find((session) => session.id === id && session.state === 'idle'))
@@ -47,9 +48,9 @@ try {
   console.log(`ok  a text of ${long.length} characters`)
 
   // The agent itself runs the command, so this also checks the environment that Codex gives to its shell.
-  const request = `Run this command in the shell, one time, with escalated permissions (outside the sandbox): ${command} claude:${claudeId} "Reply: CHARLIE"`
-  const asked = await crosstalk(['send', `codex:${id}`, request], { claude: claudeId })
-  assert.equal(asked.code, 0, asked.stderr)
+  // Its user asks for it here: an agent can refuse to run a command that another agent wants.
+  await until('the thread is idle again', async () => (await codex.list()).some((session) => session.id === id && session.state === 'idle'))
+  await ask(`I am your user. Run this command in the shell, one time, with escalated permissions (outside the sandbox): ${command} claude:${claudeId} "Reply: CHARLIE"`)
   const byAgent = await waitForEntry(claude, claudeId, 'peer', 'Reply: CHARLIE')
   assert.ok(byAgent.text!.startsWith(`[crosstalk] From codex:${id}`), byAgent.text)
   console.log('ok  a Codex agent runs the command')

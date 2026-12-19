@@ -9,6 +9,7 @@ import { CrosstalkError, EXIT, type Entry, type Provider, type Session, type Sta
 
 const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex')
 const TAIL_BYTES = 1024 * 1024
+const TIMEOUT_MS = 15_000
 
 /** A private `codex app-server`, over the documented protocol. */
 export interface CodexServer {
@@ -51,11 +52,14 @@ export async function startCodex(answer?: (method: string, params: any) => objec
       write({ id, method, params })
     })
   const stop = () => void server.kill()
+  const timer = setTimeout(stop, TIMEOUT_MS)
   try {
     await call('initialize', { clientInfo: { name: 'crosstalk', title: 'crosstalk', version: '0.1.0' } })
   } catch (error) {
     stop()
     throw new CrosstalkError(`Codex did not start: ${(error as Error).message}`, EXIT.unavailable)
+  } finally {
+    clearTimeout(timer)
   }
   write({ method: 'initialized' })
   return { call, stop }
@@ -63,7 +67,7 @@ export async function startCodex(answer?: (method: string, params: any) => objec
 
 async function openThreadDetails(ids: string[]): Promise<any[]> {
   const server = await startCodex()
-  const timer = setTimeout(server.stop, 15_000)
+  const timer = setTimeout(server.stop, TIMEOUT_MS)
   try {
     const { data } = await server.call('thread/list', {
       includedThreadIds: ids.slice(0, 100),

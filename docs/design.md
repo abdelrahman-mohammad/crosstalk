@@ -135,7 +135,7 @@ A short `codex app-server` run then gives title, folder and time with `thread/li
 | `thread/inject_items` | Documented. Starts no turn, and only for a thread that the same server has open | Not applicable |
 | `codex exec resume <id>` | Documented. It also needs to be the one writer of the thread (assumed) | Do not use |
 
-**Codex shows the message as a user message.** The queue has no field for another author, so only the header says that an agent wrote it. This is weaker than in Claude Code and Antigravity, where the application itself marks the message. No route was found that starts a turn and names another author.
+**Codex shows the message as a user message.** The queue has no field for another author, so only the header says that an agent wrote it. This is weaker than in Claude Code and Antigravity, where the application itself marks the message. No route was found that starts a turn and names another author. The header has an effect: in a live test a Codex agent refused to run a command outside its sandbox, because another agent asked for it.
 
 If the thread closes before the process takes the message, the message stays in the queue and starts a turn when somebody opens the thread again.
 
