@@ -12,6 +12,7 @@ Report a vulnerability [privately on GitHub](https://github.com/abdelrahman-moha
 ## Known limits
 
 - The header cannot force the receiver to be careful, and a message can contain a prompt injection. The permissions of each agent are the true limit.
+- The header tells the receiver to answer without asking its user, so it can give information to another agent that the user did not want to share.
 - With `--as user` or `sendAs`, an agent speaks as the user of the other session. The Claude Code plugin submits every text that a program writes into its inbox folder.
 - crosstalk does not protect programs of the same user from each other. They can already read the transcripts and call the agent programs.
 - The message text is visible in the process list for a short time.

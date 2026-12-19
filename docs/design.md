@@ -26,6 +26,8 @@ The sender comes from the environment (tested): `CLAUDE_CODE_SESSION_ID`, `ANTIG
 
 The header is necessary. In Claude Code, the built-in reply address points to a process that has ended. Antigravity names no sender. Codex shows the message as a user message.
 
+The second line says that the sender does not see the conversation, because a receiver often wrote its answer there and did not send it. Answers sent by Claude Haiku at low effort, 10 runs for each wording (tested): 0 with only "To reply:" and the command, 7 with "It does not see your conversation" and the command, 9 with the current line.
+
 `--as user`, or `sendAs` in `config.json`, removes the header. The flag decides before the setting. crosstalk does not refuse it for any sender, because the user decides which authority the agents have. If an agent has no way to do it, the command fails and never changes to the other mode.
 
 Limits:
