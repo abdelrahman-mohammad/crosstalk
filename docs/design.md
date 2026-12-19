@@ -136,7 +136,7 @@ Other projects can import the parsers, which have no link to the commands: `impo
 
 ## Not tested
 
-- A Claude Code session that is open in a terminal or in the Desktop app. The documents say that terminal sessions work the same way.
+- A Claude Code session in the Desktop app, and a thread in the Codex IDE extension.
 - A message that the receiver holds for approval.
 - An Antigravity conversation that waits for a permission, or that was not opened since the App started.
 - `crosstalk send` inside the sandbox of Antigravity or Codex.
