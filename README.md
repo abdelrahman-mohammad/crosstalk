@@ -21,8 +21,8 @@ crosstalk send codex:3f2a9c1e "The build is green. Can you review the branch?"
 
 | Agent | List, read and send | Delivery |
 | --- | --- | --- |
-| Claude Code CLI, also background sessions | yes | at once |
-| Claude Code in the desktop app | not tested | |
+| Claude Code CLI and desktop app, also background sessions | yes | at once |
+| Claude Code cloud sessions | no | |
 | Antigravity App | yes | at once |
 | Antigravity CLI (`agy`) | no | |
 | Codex App and CLI | yes | up to 10 seconds |
