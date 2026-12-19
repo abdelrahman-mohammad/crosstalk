@@ -1,16 +1,16 @@
 # crosstalk design
 
-Status: steps 1 and 2 are built, 2026-12-19. Step 3 changes user configuration and waits for the owner. Each fact below has a mark: **documented** (a vendor page says it), **tested** (seen on Windows 11 on this date) or **assumed**. Versions: Claude Code 2.1.353, Antigravity App 2.42.0, Codex CLI 0.177.3.
+Status: built, 2026-12-19. Each fact below has a mark: **documented** (a vendor page says it), **tested** (seen on Windows 11 on this date) or **assumed**. Versions: Claude Code 2.1.353, Antigravity App 2.42.0, Codex CLI 0.177.3.
 
 ## Goal
 
-AI coding agents of different providers on one Windows machine can list sessions, read the conversation of another session, and send a message into a session that is already running. Phase 1 is Claude Code and the Antigravity App, in both directions. Phase 2 adds Codex.
+AI coding agents of different providers on one Windows machine can list sessions, read the conversation of another session, and send a message into a session that is already running. The agents are Claude Code, the Antigravity App and Codex, in all directions.
 
 Not in scope: to start or own sessions, to relay between machines, a user interface, telemetry.
 
 ## Summary
 
-- A command-line program, `crosstalk`, in TypeScript on Node, with no runtime dependencies. No MCP server in phase 1.
+- A command-line program, `crosstalk`, in TypeScript on Node, with no runtime dependencies. No MCP server.
 - Each direction uses a program that the vendor ships. crosstalk does not write to a private pipe and does not change a transcript.
 - Claude Code to Antigravity: `agentapi send-message`, which is part of the Antigravity App.
 - Antigravity to Claude Code: a short `claude -p` run that loads a very small mod. The mod calls `$.session.send`. No model runs, so it costs no tokens.
@@ -44,7 +44,7 @@ To reply: crosstalk send antigravity:<id> "<your reply>"
 
 The header is necessary. The Claude Code reply address in the message points to the short `claude -p` run, which has ended, so the normal SendMessage reply cannot work. Antigravity shows the message as a system message from `sender=system`, with no name of the true sender.
 
-A reply is a new message in the other direction. There is no blocking wait in phase 1.
+A reply is a new message in the other direction. There is no blocking wait.
 
 ## Claude Code
 
@@ -106,7 +106,7 @@ The App writes `~/.gemini/antigravity/daemon/hub_<port>.json` with a process id,
 | `agentapi send-message --as-user` | Refused outside a sidecar, by design of the vendor | Do not use |
 | `agy` (the Antigravity CLI): `-p --conversation`, or `agy acp` | Documented. It starts its own process with its own conversations. There is no documented way to attach to a conversation that is open in the App | Not applicable |
 
-The busy rule in the first notes ("send only when idle") is not necessary with `agentapi`: the App puts the message in its queue and gives it to the agent when the current answer ends. If two messages wait, the agent gets both in one turn and can answer only one of them. In the test it did.
+It is not necessary to wait until the conversation is idle: the App puts the message in its queue and gives it to the agent when the current answer ends. If two messages wait, the agent gets both in one turn and can answer only one of them. In the test it did.
 
 Gemini CLI is not necessary: the Antigravity CLI has its own ACP server. ACP is for a client that owns the session, so it does not help here.
 
@@ -167,7 +167,7 @@ interface Provider {
 
 ## Transcript reader for telemetry
 
-Another project of the owner needs the number of tool calls and failures from the same files. The reader is therefore a module with no link to the commands, and other projects can import it. It gives one form for all providers:
+Other projects can need the number of tool calls and failures from the same files. The reader is therefore a module with no link to the commands, and other projects can import it. It gives one form for all providers:
 
 ```ts
 type Entry = {
@@ -217,23 +217,6 @@ A CLI first, for these reasons. Both agents have a shell. The shell gives the id
 - An Antigravity conversation that waits for a permission, or that was not opened since the App started.
 - An Antigravity agent whose terminal runs in the sandbox.
 - `crosstalk send` inside the Codex sandbox.
-
-## Build order
-
-1. Readers for both providers, `list` and `read`, with short invented transcripts as test data.
-2. `send` for both providers, with the header and the loop limit. One live test that starts its own sessions in both agents.
-3. Put `crosstalk` on the path and write one short skill that tells both agents how to use it. This step changes user configuration, so it needs the approval of the owner.
-
-## Decisions
-
-The coordinating session reported on 2026-12-19 that the owner took all recommendations.
-
-| Decision | Result |
-| --- | --- |
-| Form and language | CLI in TypeScript, no MCP server in phase 1 |
-| Which sessions can get a message | Each running session, always as another agent and never as the user, with the loop limit |
-| How the agents learn about the tool | One skill in this repository, `skills/crosstalk`, linked into both applications at step 3 |
-| Antigravity approval | One allow rule for `crosstalk`, only where the preset is not Turbo |
 
 ## Sources
 
