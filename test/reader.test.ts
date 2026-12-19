@@ -27,6 +27,8 @@ test('Claude: says who wrote each turn', async () => {
     { type: 'user', uuid: '5', message: { content: '<command-name>/clear</command-name>' } },
     { type: 'user', uuid: '6', isCompactSummary: true, message: { content: 'summary' } },
     { type: 'user', uuid: '7', isSidechain: true, message: { content: 'subagent' } },
+    { type: 'user', uuid: '8', origin: { kind: 'plugin', name: 'p', asUser: true }, message: { content: 'as the user' } },
+    { type: 'user', uuid: '9', origin: { kind: 'plugin', name: 'p' }, message: { content: 'from a plugin' } },
   ])
   assert.deepEqual(short(entries), [
     [2, 'user', 'hello'],
@@ -35,6 +37,8 @@ test('Claude: says who wrote each turn', async () => {
     [5, 'user', 'old record\n[image]'],
     [6, 'system', '<command-name>/clear</command-name>'],
     [7, 'system', 'summary'],
+    [9, 'user', 'as the user'],
+    [10, 'system', 'from a plugin'],
   ])
 })
 

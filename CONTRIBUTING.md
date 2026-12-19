@@ -6,7 +6,7 @@ Bug reports and pull requests are welcome. For a change that is larger than a sm
 
 - No runtime dependencies and no build step. Node runs the TypeScript files directly.
 - Use a program or a file that the vendor ships. Do not write to a private pipe, a database or a transcript of an agent.
-- A message always has the header that says who wrote it. There is no option to send as the user.
+- A message has the header that says who wrote it, unless the user chose `--as user` or the `sendAs` setting. When an agent has no way to send as the user, give an error. Never change the mode silently.
 - Each agent is one file in `src/` that implements `Provider` from `src/types.ts`. The commands know only that interface.
 - Write in [docs/design.md](docs/design.md) what you found out about an agent program, and mark it as documented, tested or assumed.
 - Use invented transcripts in the tests. Never commit a real one.

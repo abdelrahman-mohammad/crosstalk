@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { codexBase, readCodex } from './reader.ts'
 import { run } from './run.ts'
-import { CrosstalkError, EXIT, type Entry, type Provider, type Session, type State } from './types.ts'
+import { CrosstalkError, EXIT, type Delivery, type Entry, type Provider, type Session, type State } from './types.ts'
 
 const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex')
 const TAIL_BYTES = 1024 * 1024
@@ -154,6 +154,12 @@ export function stateOf(path: string): State {
   }
 }
 
+/** Codex shows each message of the queue as a user message, with or without the header. */
+async function queue(id: string, text: string): Promise<Delivery> {
+  const { code, stdout, stderr } = await run('codex', ['queue', `--thread=${id}`, `--message=${text}`])
+  return code === 0 ? { delivered: true } : { delivered: false, reason: `"codex queue" failed (${code}). ${(stderr || stdout).trim()}` }
+}
+
 /** Codex (App, CLI and IDE), through its own command-line program and its transcript files. */
 export const codex: Provider = {
   name: 'codex',
@@ -179,8 +185,6 @@ export const codex: Provider = {
 
   read: readThread,
 
-  async send(id, text) {
-    const { code, stdout, stderr } = await run('codex', ['queue', '--thread', id, '--message', text])
-    return code === 0 ? { delivered: true } : { delivered: false, reason: `"codex queue" failed (${code}). ${(stderr || stdout).trim()}` }
-  },
+  send: queue,
+  sendAsUser: queue,
 }

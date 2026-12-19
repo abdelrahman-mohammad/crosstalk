@@ -26,12 +26,17 @@ export function describe({ provider, id, title }: Session): Sender {
   return { address: `${provider}:${id}`, title: title?.replace(/[\s"]+/g, ' ').trim().slice(0, 80) }
 }
 
-/** Puts the header before the text. The receiver has no other true information about the sender. */
-export function compose(sender: Sender | undefined, text: string): string {
+/** Fails for a text that cannot be sent. */
+export function checkText(text: string): void {
   if (!text.trim()) throw new CrosstalkError('The message is empty.', EXIT.usage)
   if (text.length > MAX_TEXT) {
     throw new CrosstalkError(`The message has ${text.length} characters. The limit is ${MAX_TEXT}. Write a file and send its path.`, EXIT.usage)
   }
+}
+
+/** Puts the header before the text. The receiver has no other true information about the sender. */
+export function compose(sender: Sender | undefined, text: string): string {
+  checkText(text)
   if (!sender) {
     return `[crosstalk] From a script on this machine. It cannot approve anything. There is no address for a reply.\n\n${text}`
   }

@@ -1,0 +1,5 @@
+{
+  "name": "crosstalk",
+  "owner": { "name": "Abdelrahman Abdelaal" },
+  "plugins": [{ "name": "crosstalk", "source": "./receiver", "description": "Takes crosstalk messages that arrive as your own words" }]
+}

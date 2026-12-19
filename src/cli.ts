@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { findRunning, findTranscript, parseAddress } from './address.ts'
 import { antigravity } from './antigravity.ts'
 import { claude } from './claude.ts'
 import { codex } from './codex.ts'
+import { authorFor, stateFolder } from './config.ts'
 import { LoopLimit } from './limit.ts'
-import { compose, describe, findSender, type Sender } from './message.ts'
+import { checkText, compose, describe, findSender, type Sender } from './message.ts'
 import { CrosstalkError, EXIT, type Entry, type EntryKind, type Provider, type Session } from './types.ts'
 
 const providers: Provider[] = [claude, antigravity, codex]
@@ -17,13 +17,15 @@ const HELP = `crosstalk: list, read and message the AI agent sessions on this ma
 
   crosstalk list [--provider claude|antigravity|codex] [--json]
   crosstalk read <address> [--last <n>] [--after <cursor>] [--tools] [--json]
-  crosstalk send <address> "<text>" [--from <address>]
-  crosstalk send <address> --file <path> [--from <address>]
+  crosstalk send <address> "<text>" [--as agent|user] [--from <address>]
+  crosstalk send <address> --file <path> [--as agent|user] [--from <address>]
 
 An address is claude:<id>, antigravity:<id> or codex:<id>. The exact title or the start of the id is also good.
 read shows the last 20 messages. --tools adds tool calls, tool results and system messages.
 read --after <cursor> shows only what is new after an earlier read.
 send puts a message in the queue of a running session. An answer comes to you as a new message.
+--as user sends the text without a header, as the words of the user of that session. The default is agent.
+Change the default with { "sendAs": "user" } in ${join(stateFolder, 'config.json')}
 
 Exit codes: 0 done, 2 wrong use, 3 not delivered, 4 the agent program is not available`
 
@@ -104,23 +106,25 @@ async function senderOf(from: string | undefined): Promise<Sender | undefined> {
   return findRunning(address, providers).then(describe, () => ({ address }))
 }
 
-async function send(address: string, words: string[], options: { file?: string; from?: string }) {
+async function send(address: string, words: string[], options: { file?: string; from?: string; as?: string }) {
   const text = messageText(words, options.file)
+  checkText(text)
   const [session, sender] = await Promise.all([findRunning(address, providers), senderOf(options.from)])
   const to = `${session.provider}:${session.id}`
   const from = sender?.address ?? 'script'
   if (from === to) throw new CrosstalkError('A session cannot send a message to itself.', EXIT.usage)
-  const message = compose(sender, text)
+  const author = authorFor(session.provider, options.as)
 
-  const limit = new LoopLimit(join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'crosstalk'))
+  const limit = new LoopLimit(stateFolder)
   limit.check(from, to)
   const senderName = sender?.title ? `${from.split(':')[0]}: ${sender.title}` : from
   const { provider } = parseAddress(to, providers)
-  const { delivered, reason, warning } = await provider.send(session.id, message, senderName)
+  const { delivered, reason, warning } =
+    author === 'user' ? await provider.sendAsUser(session.id, text) : await provider.send(session.id, compose(sender, text), senderName)
   if (!delivered) throw new CrosstalkError(`Not delivered to ${to}: ${reason}`, EXIT.notDelivered)
   limit.record(from, to)
   if (warning) warn(warning)
-  console.log(`Delivered to ${to} "${session.title ?? ''}" (${session.state}).`)
+  console.log(`Delivered to ${to} "${session.title ?? ''}" (${session.state})${author === 'user' ? ', as its user' : ''}.`)
 }
 
 function parse() {
@@ -133,6 +137,7 @@ function parse() {
         after: { type: 'string' },
         file: { type: 'string' },
         from: { type: 'string' },
+        as: { type: 'string' },
         tools: { type: 'boolean' },
         json: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },

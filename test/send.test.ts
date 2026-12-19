@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { findTranscript, matchSession, parseAddress } from '../src/address.ts'
+import { authorFor } from '../src/config.ts'
 import { LoopLimit, MAX_MESSAGES, WINDOW_MS } from '../src/limit.ts'
 import { compose, describe, findSender, MAX_TEXT } from '../src/message.ts'
 import type { Provider, Session } from '../src/types.ts'
@@ -18,6 +19,7 @@ const fake = (name: 'claude' | 'antigravity', variable: string, ids: string[] = 
   find: (start) => ids.filter((id) => id.startsWith(start)),
   read: async function* () {},
   send: async () => ({ delivered: true }),
+  sendAsUser: async () => ({ delivered: true }),
 })
 const providers = [fake('claude', 'A', ['aaaaaa11', 'ended999']), fake('antigravity', 'B')]
 
@@ -72,4 +74,25 @@ test('the loop limit counts both directions and ends with time', () => {
   assert.throws(() => limit.check('a', 'b', now), /Not sent/)
   limit.check('a', 'c', now)
   limit.check('a', 'b', now + WINDOW_MS)
+})
+
+test('the flag decides who the message is from, then the setting, and the default is agent', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'crosstalk-'))
+  after(() => rmSync(folder, { recursive: true }))
+  const set = (text: string) => writeFileSync(join(folder, 'config.json'), text)
+  assert.equal(authorFor('codex', undefined, folder), 'agent')
+  set('{ "sendAs": "user" }')
+  assert.equal(authorFor('codex', undefined, folder), 'user')
+  assert.equal(authorFor('codex', 'agent', folder), 'agent')
+  set('{ "sendAs": { "codex": "user" } }')
+  assert.equal(authorFor('codex', undefined, folder), 'user')
+  assert.equal(authorFor('claude', undefined, folder), 'agent')
+  set('{ "sendAs": { "codex": "agent", "default": "user" } }')
+  assert.equal(authorFor('codex', undefined, folder), 'agent')
+  assert.equal(authorFor('claude', undefined, folder), 'user')
+  for (const bad of ['{ "sendAs": "me" }', '{']) {
+    set(bad)
+    assert.throws(() => authorFor('codex', undefined, folder), /config\.json/)
+  }
+  assert.throws(() => authorFor('codex', 'me', folder), /--as/)
 })

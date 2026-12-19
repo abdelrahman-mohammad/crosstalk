@@ -44,6 +44,10 @@ To reply: crosstalk send antigravity:<id> "<your reply>"
 
 The header is necessary. The Claude Code reply address in the message points to the short `claude -p` run, which has ended, so the normal SendMessage reply cannot work. Antigravity shows the message as a system message from `sender=system`, with no name of the true sender.
 
+### As the user
+
+`--as user`, or `sendAs` in `config.json` in the state folder, sends the text without the header, so that the receiver reads it as the words of its user. The default is `agent`. The flag decides before the setting, and crosstalk does not refuse the option for any sender: the user decides which authority the agents have. If an agent program has no way to do it, the command fails. It never changes to the other mode silently.
+
 A reply is a new message in the other direction. There is no blocking wait.
 
 ## Claude Code
@@ -57,6 +61,7 @@ A reply is a new message in the other direction. There is no blocking wait.
 | Route | Result | Decision |
 | --- | --- | --- |
 | Mod with `$.session.send({ to: { sessionId }, text })`, in a `claude -p "/<command>"` run | API documented: "the same delivery the SendMessage tool makes". Tested: idle and busy sessions, text with quotes and line breaks, clear refusal for a stopped session. 1.9 s, 0 tokens, USD 0 | **Use** |
+| As the user: a plugin in the receiving session that calls `$.prompt.submit({ text, asUser: true })` | Documented. Tested: arrives as a user turn with no change. The user must install the plugin (`receiver/`) | **Use for `--as user`** |
 | The named pipe of the session | The pipe and the auth line are documented. The message line and the location of the key for an outside process are not | Do not use |
 | `claude --resume <id> "<text>"` | Documented, but only for background sessions and only from a real terminal. With piped output it refuses | Do not use |
 | Channels (`--channels`) | The session must start with the flag. Research preview | Do not use |
@@ -74,6 +79,8 @@ claude -p "/crosstalk-send <sessionId> <text>" -n "<sender name>" --plugin-dir <
 The receiver sees a peer message. Claude Code tells it that the text is not from its user and cannot approve a permission. An idle session starts a turn. A busy session gets the message after its current step or turn.
 
 Condition: the lean run does not say that it bypasses permissions. A receiver that bypasses permission prompts therefore holds the message for approval, unless `crossSessionInbound` is `accept` in its settings (documented). A held message still gives `isDelivered: true`. crosstalk must not pretend to have a higher permission mode to avoid this control. If the setting is not `accept`, crosstalk prints a warning.
+
+For `--as user`, crosstalk writes the text to `inbox/<sessionId>/` in the state folder. The plugin looks there every second, removes the file, submits the text and writes a result file. crosstalk waits 10 seconds for that file. If the text is still there, the session does not have the plugin, and the command fails. Only the plugin that removes the file submits the text, so a message never arrives two times. The call of the plugin ends only when the turn starts, so in a busy session a later refusal is not reported. Tested: a busy session finishes its answer first. Claude Code refuses a text that starts with `/`, so a message cannot run a slash command, and the command gives exit code 3.
 
 ### Read
 
@@ -102,7 +109,7 @@ The App writes `~/.gemini/antigravity/daemon/hub_<port>.json` with a process id,
 | Route | Result | Decision |
 | --- | --- | --- |
 | `language_server.exe agentapi send-message <id> <text>` | Documented for sidecars. Tested outside a sidecar with `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` in the environment. Works for idle and busy conversations | **Use** |
-| `SendUserCascadeMessage` on the local port | Not documented. The text looks like words of the user | Do not use |
+| `SendUserCascadeMessage` on the local port | Not documented. The text arrives as words of the user. Tested: in a busy conversation it goes into the running answer, and the agent can drop its work | **Use for `--as user`** |
 | `agentapi send-message --as-user` | Refused outside a sidecar, by design of the vendor | Do not use |
 | `agy` (the Antigravity CLI): `-p --conversation`, or `agy acp` | Documented. It starts its own process with its own conversations. There is no documented way to attach to a conversation that is open in the App | Not applicable |
 
@@ -135,7 +142,7 @@ A short `codex app-server` run then gives title, folder and time with `thread/li
 | `thread/inject_items` | Documented. Starts no turn, and only for a thread that the same server has open | Not applicable |
 | `codex exec resume <id>` | Documented. It also needs to be the one writer of the thread (assumed) | Do not use |
 
-**Codex shows the message as a user message.** The queue has no field for another author, so only the header says that an agent wrote it. This is weaker than in Claude Code and Antigravity, where the application itself marks the message. No route was found that starts a turn and names another author. The header has an effect: in a live test a Codex agent refused to run a command outside its sandbox, because another agent asked for it.
+**Codex shows the message as a user message.** The queue has no field for another author, so only the header says that an agent wrote it. This is weaker than in Claude Code and Antigravity, where the application itself marks the message. No route was found that starts a turn and names another author. With `--as user` the same command sends the text without the header. The header has an effect: in a live test a Codex agent refused to run a command outside its sandbox, because another agent asked for it.
 
 If the thread closes before the process takes the message, the message stays in the queue and starts a turn when somebody opens the thread again.
 
@@ -162,6 +169,7 @@ interface Provider {
   find(idStart: string): string[]
   read(id: string): AsyncGenerator<Entry>
   send(id: string, text: string, senderName: string): Promise<Delivery>
+  sendAsUser(id: string, text: string): Promise<Delivery>
 }
 ```
 
@@ -192,7 +200,7 @@ A CLI first, for these reasons. Both agents have a shell. The shell gives the id
 
 ## Safety
 
-- A message always says in its header that another agent wrote it. There is no option to send as the user. In Codex the header is the only mark.
+- By default a message says in its header that another agent wrote it. In Codex the header is the only mark. With `--as user` there is no mark, and an agent can approve something in the name of the user. The user takes that risk with the setting.
 - Loop limit: at most 20 messages in 10 minutes between two sessions, then exit code 3. Claude Code limits loops for each sender, but each crosstalk message comes from a new sender process, so that limit probably does not see a loop (assumed). The counter is a small file in `%LOCALAPPDATA%/crosstalk/`. It holds addresses and times, not text.
 - A session cannot send to itself.
 - Text above 20,000 characters is refused. The message goes through a Windows command line, which has a limit of about 32,000. The sender can write a file and send its path.
