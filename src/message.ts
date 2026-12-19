@@ -25,9 +25,9 @@ export function findSender(providers: Provider[], env: NodeJS.ProcessEnv): strin
   return found[0]
 }
 
-/** Makes the title safe for the one-line header. */
+/** Makes the title safe for the one-line header: no line break, double quote (also typographic) or invisible control character. */
 export function describe({ provider, id, title }: Session): Sender {
-  return { address: `${provider}:${id}`, title: title?.replace(/[\s"]+/g, ' ').trim().slice(0, 80) }
+  return { address: `${provider}:${id}`, title: title?.replace(/[\s"\u201c-\u201f\p{C}]+/gu, ' ').trim().slice(0, 80) }
 }
 
 /** Fails for a text that cannot be sent. */
