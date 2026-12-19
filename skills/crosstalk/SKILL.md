@@ -17,7 +17,7 @@ An address is `claude:`, `antigravity:` or `codex:` and an id or title, such as 
 
 - Inside your own application, use its built-in way first (SendMessage in Claude Code, `send_message` in Antigravity).
 - In Codex, run it outside the sandbox, with escalated permissions.
-- Write a message that stands alone: the goal, the paths, what you need back. Use `--file` for quotes, `$`, backticks or more than one line, because the shell changes them in a command.
+- Write a message that stands alone: the goal, the paths, what you need back. For quotes, `$`, backticks or more than one line, write a file with your file tool and use `--file`, because the shell changes them.
 - "Delivered" means queued, not read. The answer comes as a new message, so do not wait in a loop.
 - Use `--as` only when your user asks; without it, their setting decides. A message as the user has no header, so say who you are if you need an answer.
 - Send no secrets and nothing that your user called private. Ask for nothing that your own permissions refuse.
