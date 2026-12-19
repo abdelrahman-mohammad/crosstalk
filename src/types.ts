@@ -44,7 +44,10 @@ export interface Provider {
   /** The ids of all transcripts that start with this text, also of sessions that have ended. */
   find(idStart: string): string[]
   read(id: string): AsyncGenerator<Entry>
+  /** Sends as another agent. The text has the header. */
   send(id: string, text: string, senderName: string): Promise<Delivery>
+  /** Sends as the user of the session. The text has no header. */
+  sendAsUser(id: string, text: string): Promise<Delivery>
 }
 
 /** The exit codes of the command, except 0 for success and 1 for a defect in crosstalk. */

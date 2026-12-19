@@ -39,10 +39,11 @@ function findHub(): Hub {
 }
 
 /** Calls a method of the local server. These methods are not documented, so an App update can break them. */
-export async function callHub(method: 'ListConversations' | 'DeleteConversation', body: object): Promise<any> {
+export async function callHub(method: 'ListConversations' | 'DeleteConversation' | 'SendUserCascadeMessage', body: object): Promise<any> {
   const { httpPort, csrfToken } = findHub()
+  const service = method === 'SendUserCascadeMessage' ? 'exa.language_server_pb.LanguageServerService' : 'product.v1.ConversationService'
   try {
-    const response = await fetch(`http://127.0.0.1:${httpPort}/product.v1.ConversationService/${method}`, {
+    const response = await fetch(`http://127.0.0.1:${httpPort}/${service}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'x-antigravity-csrf-token': csrfToken },
       body: JSON.stringify(body),
@@ -109,5 +110,11 @@ export const antigravity: Provider = {
   async send(id, text) {
     const { response, error } = await agentapi(['send-message', id, text])
     return response?.sendMessage && !error ? { delivered: true } : { delivered: false, reason: error }
+  },
+
+  // The official way, `agentapi send-message --as-user`, is only for add-ons of the App.
+  async sendAsUser(id, text) {
+    await callHub('SendUserCascadeMessage', { cascadeId: id, items: [{ text }] })
+    return { delivered: true }
   },
 }

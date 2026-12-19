@@ -63,7 +63,8 @@ export function readClaude(path: string): AsyncGenerator<Entry> {
     const text = origin?.body ?? textOf(content)
     if (!text) return []
     if (origin?.kind === 'peer') return [{ time, kind: 'peer', text }]
-    const isPerson = origin ? origin.kind === 'human' : !isMeta && !/^<(command|local-command)-/.test(text)
+    // A plugin can submit a prompt as the user: that is how `crosstalk send --as user` arrives.
+    const isPerson = origin ? origin.kind === 'human' || !!origin.asUser : !isMeta && !/^<(command|local-command)-/.test(text)
     return [{ time, kind: isPerson ? 'user' : 'system', text }]
   }
 

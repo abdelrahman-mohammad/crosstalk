@@ -1,15 +1,16 @@
 // Starts one small session in each agent, sends messages in both directions, then removes both sessions.
 // It needs Claude Code and a running Antigravity App, and it uses a small part of both plans.
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { agentapi, antigravity, callHub } from '../src/antigravity.ts'
 import { claude } from '../src/claude.ts'
 import { run } from '../src/run.ts'
-import { cli, crosstalk, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
+import { asUser, cli, crosstalk, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
 
 let claudeId: string | undefined
 let antigravityId: string | undefined
 try {
-  await startClaude()
+  await startClaude('--plugin-dir', fileURLToPath(new URL('../receiver', import.meta.url)))
   const created = await agentapi(['new-conversation', '--model=flash_lite', `--title=${tag}`, task])
   antigravityId = created.response?.newConversation?.conversationId
   assert.ok(antigravityId, created.error)
@@ -42,6 +43,17 @@ try {
     assert.ok((await waitForEntry(provider, id, 'peer', long)).text!.endsWith(long))
   }
   console.log(`ok  a text of ${long.length} characters, both directions`)
+
+  for (const [to, sender, provider, id] of [
+    [`claude:${claudeId}`, { antigravity: antigravityId }, claude, claudeId],
+    [`antigravity:${antigravityId}`, { claude: claudeId }, antigravity, antigravityId],
+  ] as const) {
+    const sent = await crosstalk(['send', to, asUser, '--as', 'user'], sender)
+    assert.equal(sent.code, 0, sent.stderr)
+    assert.equal((await waitForEntry(provider, id, 'user', 'Reply: ECHO')).text, asUser)
+    await waitForEntry(provider, id, 'assistant', 'ECHO')
+  }
+  console.log('ok  a message as the user, both directions')
 
   // The agent itself runs the command, so this also checks the environment that the App gives to its shell.
   const command = `node ${cli.replaceAll('\\', '/')} send claude:${claudeId} "Reply: CHARLIE"`

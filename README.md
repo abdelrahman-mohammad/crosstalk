@@ -23,6 +23,26 @@ The build is green. Can you review the branch?
 | Antigravity App | yes | yes, at once | a system message with the header |
 | Codex App, CLI and IDE extension | yes | yes, in up to 10 seconds | a user message with the header |
 
+## Send as an agent or as the user
+
+By default a message has the header above. With `--as user`, the receiver gets only your text, as the words of its own user. You choose the default in `%LOCALAPPDATA%\crosstalk\config.json`, for all agents or for each one:
+
+```json
+{ "sendAs": { "default": "agent", "codex": "user" } }
+```
+
+`{ "sendAs": "user" }` sets it for all. `--as agent` or `--as user` changes it for one message.
+
+In user mode an agent speaks with your authority: it can approve something in another session in your name. crosstalk does not stop that; it is your choice. The receiver also gets no address for a reply. The loop limit is the same in both modes.
+
+| Agent | What user mode needs |
+| --- | --- |
+| Claude Code | The crosstalk plugin in the receiving session: `/plugin install crosstalk --marketplace abdelrahman-mohammad/crosstalk`, then start the session again. Any program that can write to `%LOCALAPPDATA%\crosstalk\inbox` can then type into your sessions, but not slash commands |
+| Antigravity App | Nothing. It uses a call that is not documented. In a busy conversation the text goes into the running answer, so the agent can drop what it was doing |
+| Codex | Nothing |
+
+## How it works
+
 crosstalk uses programs that the vendors ship and the transcript files that the agents write. It has no server, no runtime dependencies and no telemetry. Some of these interfaces are not documented, so an update of an agent can break a part of it. [docs/design.md](docs/design.md) says which ones, and why each way was selected.
 
 ## Setup
@@ -45,7 +65,7 @@ Then tell each agent about it:
 
 ## Safety
 
-- A message from another agent cannot approve anything, and the header says so. But it is text that a model reads, so the permissions of the receiver are the true limit.
+- In agent mode, the header says that the message cannot approve anything. But it is text that a model reads, so the permissions of the receiver are the true limit.
 - Two sessions can exchange 20 messages in 10 minutes. Then crosstalk stops them, so that two agents do not answer each other without an end.
 - The message text is in the process list for a short time. Do not send secrets. See [SECURITY.md](SECURITY.md).
 

@@ -1,7 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { stateFolder } from './config.ts'
 import { readClaude } from './reader.ts'
 import { run } from './run.ts'
 import { CrosstalkError, EXIT, type Provider, type Session, type State } from './types.ts'
@@ -9,6 +12,7 @@ import { CrosstalkError, EXIT, type Provider, type Session, type State } from '.
 const configFolder = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
 const projects = join(configFolder, 'projects')
 const mod = fileURLToPath(new URL('../mod', import.meta.url))
+const RECEIVER_TIMEOUT_MS = 10_000
 
 function projectFolders(): string[] {
   if (!existsSync(projects)) return []
@@ -85,5 +89,29 @@ export const claude: Provider = {
     if (!result) return { delivered: false, reason: `the delivery run gave no result (${code}). ${(stderr || stdout).trim()}` }
     const { isDelivered, reason } = JSON.parse(result)
     return { delivered: isDelivered, reason, warning: holdWarning() }
+  },
+
+  // Only a plugin in the receiving session can submit a prompt as the user. It looks at this folder every second.
+  async sendAsUser(id, text) {
+    const inbox = join(stateFolder, 'inbox', id)
+    const file = join(inbox, `${Date.now()}-${randomUUID()}`)
+    mkdirSync(inbox, { recursive: true })
+    writeFileSync(`${file}.tmp`, text)
+    renameSync(`${file}.tmp`, `${file}.txt`)
+    try {
+      for (const end = Date.now() + RECEIVER_TIMEOUT_MS; Date.now() < end; await sleep(200)) {
+        if (existsSync(`${file}.taken`)) return { delivered: true }
+        if (existsSync(`${file}.refused`)) return { delivered: false, reason: readFileSync(`${file}.refused`, 'utf8') }
+      }
+      const reason = existsSync(`${file}.txt`)
+        ? 'the crosstalk plugin is not active in that session. Install it in Claude Code (see the README), or send with --as agent.'
+        : 'the crosstalk plugin took the message but gave no result.'
+      return { delivered: false, reason }
+    } finally {
+      for (const end of ['.txt', '.taken', '.refused']) rmSync(file + end, { force: true })
+      try {
+        rmdirSync(inbox)
+      } catch {} // Another message waits there.
+    }
   },
 }

@@ -1,0 +1,1 @@
+{ "name": "crosstalk", "version": "0.1.0", "description": "Takes crosstalk messages that arrive as your own words (crosstalk send --as user)" }

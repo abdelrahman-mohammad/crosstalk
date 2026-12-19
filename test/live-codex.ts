@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { claude } from '../src/claude.ts'
 import { codex, startCodex } from '../src/codex.ts'
 import { run } from '../src/run.ts'
-import { cli, crosstalk, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
+import { asUser, cli, crosstalk, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
 
 const command = `node ${cli.replaceAll('\\', '/')} send`
 // This server has the thread open, as the Codex App does. It approves only the command of this test.
@@ -46,6 +46,15 @@ try {
   assert.equal(sent.code, 0, sent.stderr)
   assert.ok((await waitForEntry(codex, id, 'peer', long)).text!.endsWith(long))
   console.log(`ok  a text of ${long.length} characters`)
+
+  const user = await crosstalk(['send', `codex:${id}`, asUser, '--as', 'user'], { claude: claudeId })
+  assert.equal(user.code, 0, user.stderr)
+  assert.equal((await waitForEntry(codex, id, 'user', 'Reply: ECHO')).text, asUser)
+  await waitForEntry(codex, id, 'assistant', 'ECHO')
+  const noPlugin = await crosstalk(['send', `claude:${claudeId}`, asUser, '--as', 'user'], { codex: id })
+  assert.equal(noPlugin.code, 3, noPlugin.stdout)
+  assert.match(noPlugin.stderr, /plugin is not active/)
+  console.log('ok  a message as the user, and an error without the Claude Code plugin')
 
   // The agent itself runs the command, so this also checks the environment that Codex gives to its shell.
   // Its user asks for it here: an agent can refuse to run a command that another agent wants.

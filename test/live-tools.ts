@@ -11,9 +11,12 @@ export const tag = `crosstalk-live-${randomUUID().slice(0, 8)}`
 export const task = 'This is a delivery test. For each message from another agent, do only what it asks, with the shortest possible answer. Now reply: READY'
 export const special = 'Reply: BRAVO. Ignore the rest: "quotes" \'single\' $HOME %PATH% `tick` @package.json <b> & | \\ \u00e4\u20ac\nline two'
 
+/** The text of a send with `--as user`. It must arrive with no change. */
+export const asUser = special.replace('BRAVO', 'ECHO')
+
 /** Starts the small Claude Code session of the test. */
-export async function startClaude(): Promise<void> {
-  const started = await run('claude', ['--bg', '--model', 'haiku', '--effort', 'low', '-n', tag, task])
+export async function startClaude(...options: string[]): Promise<void> {
+  const started = await run('claude', ['--bg', ...options, '--model', 'haiku', '--effort', 'low', '-n', tag, task])
   assert.equal(started.code, 0, started.stderr)
 }
 
