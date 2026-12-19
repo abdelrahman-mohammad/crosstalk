@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { readAntigravity, readClaude, type Entry } from '../src/reader.ts'
+import { zstdCompressSync } from 'node:zlib'
+import { codexBase, readAntigravity, readClaude, readCodex, type Entry } from '../src/reader.ts'
 
 const folder = mkdtempSync(join(tmpdir(), 'crosstalk-'))
 after(() => rmSync(folder, { recursive: true }))
@@ -97,4 +98,59 @@ test('Antigravity: marks failures, and names a result only when its call is cert
   ])
   const results = entries.filter(({ kind }) => kind === 'tool_result').map(({ tool }) => [tool?.name, tool?.failed])
   assert.deepEqual(results, [['run_command', true], [undefined, true], [undefined, false]])
+})
+
+const time = (second: number) => `2026-01-01T00:00:0${second}.000Z`
+const codexEvent = (ordinal: number, payload: object) => ({ timestamp: time(ordinal), ordinal, type: 'event_msg', payload })
+const codexItem = (ordinal: number, item: object) => codexEvent(ordinal, { type: 'item_completed', item })
+const codexText = (text: string) => [{ type: 'text', text }]
+
+test('Codex: says who wrote each turn, and uses the time as the cursor', async () => {
+  const entries = await readAll(readCodex, [
+    { timestamp: time(0), ordinal: 0, type: 'session_meta', payload: {} },
+    { timestamp: time(1), ordinal: 1, type: 'turn_context', payload: { model: 'm' } },
+    { timestamp: time(1), ordinal: 2, type: 'response_item', payload: { type: 'message', role: 'user', content: codexText('AGENTS.md') } },
+    codexItem(3, { type: 'UserMessage', content: [...codexText('hello'), { type: 'local_image' }] }),
+    codexItem(4, { type: 'UserMessage', content: codexText('[crosstalk] From claude:1\n\ntext') }),
+    codexItem(5, { type: 'AgentMessage', content: [{ type: 'Text', text: 'hi' }] }),
+    codexItem(6, { type: 'Reasoning' }),
+    codexEvent(7, { type: 'turn_aborted', reason: 'interrupted' }),
+    codexEvent(8, { type: 'task_complete', error: { message: 'quota' } }),
+  ])
+  assert.deepEqual(short(entries), [
+    [Date.parse(time(3)), 'user', 'hello\n[local_image]'],
+    [Date.parse(time(4)), 'peer', '[crosstalk] From claude:1\n\ntext'],
+    [Date.parse(time(5)), 'assistant', 'hi'],
+    [Date.parse(time(7)), 'system', 'The turn stopped: interrupted'],
+    [Date.parse(time(8)), 'error', 'quota'],
+  ])
+  assert.equal(entries[2]!.model, 'm')
+})
+
+test('Codex: gives a call and a result for each tool step', async () => {
+  const entries = await readAll(readCodex, [
+    codexItem(1, { type: 'CommandExecution', id: 'c1', command: ['false'], status: 'failed', exit_code: 1, aggregated_output: 'bad' }),
+    codexItem(2, { type: 'McpToolCall', id: 'c2', server: 's', tool: 't', arguments: { a: 1 }, status: 'completed', result: { content: codexText('ok') } }),
+  ])
+  assert.deepEqual(entries.map(({ kind, text }) => [kind, text]), [
+    ['tool_call', '["false"]'],
+    ['tool_result', 'bad'],
+    ['tool_call', '{"a":1}'],
+    ['tool_result', 'ok'],
+  ])
+  assert.deepEqual(entries[1]!.tool, { id: 'c1', name: 'command', failed: true, exitCode: 1 })
+  assert.deepEqual(entries[3]!.tool, { id: 'c2', name: 's.t', failed: false, exitCode: undefined })
+})
+
+test('Codex: reads a compressed file, and stops where a newer file continues', async () => {
+  const path = join(folder, 'rollout.jsonl.zst')
+  const lines = [
+    { timestamp: time(0), ordinal: 0, type: 'session_meta', payload: { history_base: { thread_id: 'older', end_ordinal_exclusive: 7 } } },
+    codexItem(1, { type: 'AgentMessage', content: codexText('kept') }),
+    codexItem(2, { type: 'AgentMessage', content: codexText('undone') }),
+  ]
+  writeFileSync(path, zstdCompressSync(lines.map((line) => JSON.stringify(line)).join('\n')))
+  const entries = await Array.fromAsync(readCodex(path, 2))
+  assert.deepEqual(entries.map(({ text }) => text), ['kept'])
+  assert.deepEqual(await codexBase(path), { file: 'older', before: 7 })
 })

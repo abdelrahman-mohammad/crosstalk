@@ -6,20 +6,21 @@ import { parseArgs } from 'node:util'
 import { findRunning, findTranscript, parseAddress } from './address.ts'
 import { antigravity } from './antigravity.ts'
 import { claude } from './claude.ts'
+import { codex } from './codex.ts'
 import { LoopLimit } from './limit.ts'
 import { compose, describe, findSender, type Sender } from './message.ts'
 import { CrosstalkError, EXIT, type Entry, type EntryKind, type Provider, type Session } from './types.ts'
 
-const providers: Provider[] = [claude, antigravity]
+const providers: Provider[] = [claude, antigravity, codex]
 
 const HELP = `crosstalk: list, read and message the AI agent sessions on this machine
 
-  crosstalk list [--provider claude|antigravity] [--json]
+  crosstalk list [--provider claude|antigravity|codex] [--json]
   crosstalk read <address> [--last <n>] [--after <cursor>] [--tools] [--json]
   crosstalk send <address> "<text>" [--from <address>]
   crosstalk send <address> --file <path> [--from <address>]
 
-An address is claude:<id> or antigravity:<id>. The exact title or the start of the id is also good.
+An address is claude:<id>, antigravity:<id> or codex:<id>. The exact title or the start of the id is also good.
 read shows the last 20 messages. --tools adds tool calls, tool results and system messages.
 read --after <cursor> shows only what is new after an earlier read.
 send puts a message in the queue of a running session. An answer comes to you as a new message.

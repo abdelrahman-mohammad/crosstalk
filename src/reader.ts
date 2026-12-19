@@ -1,17 +1,26 @@
 // The transcript readers. They have no link to the commands, so other projects can import them.
 import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
+import { pipeline } from 'node:stream'
+import { createZstdDecompress } from 'node:zlib'
 import type { Entry } from './types.ts'
 
 export type { Entry, EntryKind } from './types.ts'
 
 type Json = Record<string, any>
-type Parsed = Omit<Entry, 'cursor'>
+/** A parser gives a cursor only when the line number is not sufficient. */
+type Parsed = Omit<Entry, 'cursor'> & { cursor?: number }
+
+function open(path: string): NodeJS.ReadableStream {
+  const file = createReadStream(path)
+  // The returned stream gets the error too, so the callback has nothing to do.
+  return path.endsWith('.zst') ? pipeline(file, createZstdDecompress(), () => {}) : file
+}
 
 async function* readLines(path: string, parse: (record: Json) => Parsed[]): AsyncGenerator<Entry> {
   let line = 0
   let unreadable = 0
-  for await (const text of createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity })) {
+  for await (const text of createInterface({ input: open(path), crlfDelay: Infinity })) {
     line++
     // Only a bad line with more lines after it is damage. A bad last line is one that the agent still writes.
     if (unreadable) {
@@ -136,5 +145,69 @@ export function readAntigravity(path: string): AsyncGenerator<Entry> {
       default:
         return []
     }
+  })
+}
+
+/** The file that a Codex transcript continues, and the first record number of that file that is not part of it. */
+export async function codexBase(path: string): Promise<{ file: string; before: number } | undefined> {
+  for await (const line of createInterface({ input: open(path), crlfDelay: Infinity })) {
+    const base = JSON.parse(line).payload?.history_base
+    return base && { file: base.thread_id, before: base.end_ordinal_exclusive }
+  }
+}
+
+const textsOf = (content: Json[] = []) => content.map(({ type, text }) => text ?? `[${type}]`).join('\n')
+
+/** What a Codex tool step did and gave back. Undefined for an item that is not a tool step. */
+function codexTool(item: Json): { name: string; input: unknown; output?: string } | undefined {
+  switch (item.type) {
+    case 'CommandExecution':
+      return { name: 'command', input: item.command, output: item.aggregated_output ?? [item.stdout, item.stderr].filter(Boolean).join('\n') }
+    case 'McpToolCall':
+      return { name: `${item.server}.${item.tool}`, input: item.arguments, output: item.error?.message ?? textsOf(item.result?.content) }
+    case 'FileChange':
+      return { name: 'file_change', input: Object.keys(item.changes), output: item.stderr || item.stdout }
+    case 'DynamicToolCall':
+    case 'CollabAgentToolCall':
+      return { name: item.tool, input: item.arguments ?? item.prompt }
+    case 'ImageView':
+      return { name: 'image_view', input: item.path }
+    case 'WebSearch':
+      return { name: 'web.search', input: item.query }
+    case 'Extension':
+      return { name: item.kind, input: item.query ?? item.revisedPrompt, output: item.savedPath }
+  }
+}
+
+/** Reads one `~/.codex/sessions/<date>/rollout-<time>-<threadId>.jsonl`, also with `.zst`, up to the record number `before`. */
+export function readCodex(path: string, before = Infinity): AsyncGenerator<Entry> {
+  let model: string | undefined
+
+  return readLines(path, (record) => {
+    if (record.ordinal >= before) return []
+    const { timestamp: time, payload } = record
+    // Codex uses the same record numbers again after an undo, but the time only grows.
+    const step = { cursor: Date.parse(time), time }
+    if (record.type === 'turn_context') model = payload.model
+    if (record.type !== 'event_msg') return []
+    if (payload.type === 'task_complete' && payload.error) return [{ ...step, kind: 'error', text: payload.error.message }]
+    if (payload.type === 'turn_aborted') return [{ ...step, kind: 'system', text: `The turn stopped: ${payload.reason}` }]
+    if (payload.type !== 'item_completed') return []
+    const item: Json = payload.item
+    if (item.type === 'UserMessage') {
+      const text = textsOf(item.content)
+      // Codex does not record who put a message in the queue, so only the crosstalk header makes it a peer message.
+      return [{ ...step, kind: text.startsWith('[crosstalk]') ? 'peer' : 'user', text }]
+    }
+    if (item.type === 'AgentMessage') return [{ ...step, kind: 'assistant', text: textsOf(item.content), model }]
+    if (item.type === 'ContextCompaction') return [{ ...step, kind: 'system', text: 'Codex compacted the context.' }]
+    const tool = codexTool(item)
+    if (!tool) return []
+    const { id } = item
+    const failed = !!item.error || !!item.failure || /^(failed|declined)$/i.test(item.status ?? '')
+    return [
+      { ...step, kind: 'tool_call', text: JSON.stringify(tool.input), tool: { id, name: tool.name }, model },
+      { ...step, kind: 'tool_result', text: tool.output ?? '', tool: { id, name: tool.name, failed, exitCode: item.exit_code } },
+    ]
   })
 }

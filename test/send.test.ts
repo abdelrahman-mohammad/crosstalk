@@ -22,7 +22,7 @@ const fake = (name: 'claude' | 'antigravity', variable: string, ids: string[] = 
 const providers = [fake('claude', 'A', ['aaaaaa11', 'ended999']), fake('antigravity', 'B')]
 
 test('an address needs a known provider and a target; a title can contain a colon', () => {
-  for (const bad of ['build', 'codex:1', 'claude:', '']) assert.throws(() => parseAddress(bad, providers), /is not an address/)
+  for (const bad of ['build', 'other:1', 'claude:', '']) assert.throws(() => parseAddress(bad, providers), /is not an address/)
   assert.equal(parseAddress('claude:fix: the build', providers).target, 'fix: the build')
 })
 
