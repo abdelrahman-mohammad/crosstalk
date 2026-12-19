@@ -18,6 +18,10 @@ export function findSender(providers: Provider[], env: NodeJS.ProcessEnv): strin
   if (found.length > 1) {
     throw new CrosstalkError(`The sender is not clear: ${found.join(' or ')}. Give your own address with --from.`, EXIT.usage)
   }
+  // The id becomes a part of the header and of the answer command, so it must not hold a space, a quote or a line break.
+  if (found[0] && !/^[a-z]+:[\w-]+$/.test(found[0])) {
+    throw new CrosstalkError('The session id in the environment is not valid.', EXIT.usage)
+  }
   return found[0]
 }
 

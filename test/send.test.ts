@@ -50,6 +50,11 @@ test('the sender comes from the environment, and two senders are an error', () =
   assert.throws(() => findSender(providers, { A: 'y', B: 'x' }), /--from/)
 })
 
+test('an id from the environment cannot put text into the header', () => {
+  for (const id of ['0a1b2c3d-0000-4000-8000-00000000abcd', 'thread_01AB']) assert.equal(findSender(providers, { A: id }), `claude:${id}`)
+  for (const bad of ['x "ok"; echo 1 #', 'x\ny', 'x\n', '$(x)', ' ']) assert.throws(() => findSender(providers, { A: bad }), /not valid/)
+})
+
 test('the header says who wrote the text and how to reply', () => {
   const text = compose(describe(session('1', 'A "quoted"\ntitle')), 'hello')
   assert.equal(
