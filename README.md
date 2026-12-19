@@ -17,14 +17,16 @@ crosstalk send codex:3f2a9c1e "The build is green. Can you review the branch?"
 
 ## Supported
 
-**OS:** Windows only.
+**OS:** Windows only. [Linux](https://github.com/abdelrahman-mohammad/crosstalk/issues/6) and [macOS](https://github.com/abdelrahman-mohammad/crosstalk/issues/7) are planned; help is welcome.
 
 | Agent | List, read and send | Delivery |
 | --- | --- | --- |
-| Claude Code | yes | at once |
+| Claude Code CLI, also background sessions | yes | at once |
+| Claude Code in the desktop app | not tested | |
 | Antigravity App | yes | at once |
-| Codex App, CLI and IDE extension | yes | up to 10 seconds |
-| Antigravity CLI (`agy`), Gemini CLI | no | |
+| Antigravity CLI (`agy`) | no | |
+| Codex App and CLI | yes | up to 10 seconds |
+| Codex IDE extension | not tested | |
 
 All sessions must be on the same machine.
 
