@@ -1,4 +1,4 @@
-export type ProviderName = 'claude' | 'antigravity'
+export type ProviderName = 'claude' | 'antigravity' | 'codex'
 
 /** What a session does now. `blocked` waits for its user; `unknown` is a state that the provider does not explain. */
 export type State = 'busy' | 'idle' | 'blocked' | 'unknown'
@@ -18,7 +18,7 @@ export type EntryKind = 'user' | 'peer' | 'assistant' | 'tool_call' | 'tool_resu
 
 /** One message or tool step, in one form for all providers. */
 export interface Entry {
-  /** The line number in the transcript file. The files only grow, so it stays valid. */
+  /** The place in the transcript: a line number, or a time for Codex. It only grows, so it stays valid. */
   cursor: number
   time?: string
   kind: EntryKind

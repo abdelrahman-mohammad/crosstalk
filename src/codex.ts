@@ -1,0 +1,182 @@
+import { spawn } from 'node:child_process'
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { codexBase, readCodex } from './reader.ts'
+import { run } from './run.ts'
+import { CrosstalkError, EXIT, type Entry, type Provider, type Session, type State } from './types.ts'
+
+const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex')
+const TAIL_BYTES = 1024 * 1024
+
+/** A private `codex app-server`, over the documented protocol. */
+export interface CodexServer {
+  call(method: string, params: object): Promise<any>
+  stop(): void
+}
+
+/** Starts a server. `answer` gives the answer to a question of the server, for example for an approval. */
+export async function startCodex(answer?: (method: string, params: any) => object): Promise<CodexServer> {
+  const server = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+  const waiting = new Map<number, { resolve: (result: any) => void; reject: (error: Error) => void }>()
+  let ended: Error | undefined
+  const end = (reason: string) => {
+    ended ??= new Error(reason)
+    for (const { reject } of waiting.values()) reject(ended)
+    waiting.clear()
+  }
+  server.on('error', (error) => end(error.message))
+  server.on('exit', (code) => end(`"codex app-server" ended (${code}).`))
+  server.stdin.on('error', () => {})
+  const write = (message: object) => server.stdin.write(`${JSON.stringify(message)}\n`)
+  createInterface({ input: server.stdout }).on('line', (line) => {
+    const { id, method, params, result, error } = JSON.parse(line)
+    if (method) {
+      if (id !== undefined && answer) write({ id, result: answer(method, params) })
+      return
+    }
+    const request = waiting.get(id)
+    waiting.delete(id)
+    if (error) request?.reject(new Error(error.message))
+    else request?.resolve(result)
+  })
+
+  let lastId = 0
+  const call = (method: string, params: object) =>
+    new Promise<any>((resolve, reject) => {
+      if (ended) return reject(ended)
+      const id = ++lastId
+      waiting.set(id, { resolve, reject })
+      write({ id, method, params })
+    })
+  const stop = () => void server.kill()
+  try {
+    await call('initialize', { clientInfo: { name: 'crosstalk', title: 'crosstalk', version: '0.1.0' } })
+  } catch (error) {
+    stop()
+    throw new CrosstalkError(`Codex did not start: ${(error as Error).message}`, EXIT.unavailable)
+  }
+  write({ method: 'initialized' })
+  return { call, stop }
+}
+
+async function openThreadDetails(ids: string[]): Promise<any[]> {
+  const server = await startCodex()
+  const timer = setTimeout(server.stop, 15_000)
+  try {
+    const { data } = await server.call('thread/list', {
+      includedThreadIds: ids.slice(0, 100),
+      limit: 100,
+      modelProviders: [],
+      sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'],
+    })
+    return data
+  } catch (error) {
+    throw new CrosstalkError(`Codex did not answer thread/list: ${(error as Error).message}`, EXIT.unavailable)
+  } finally {
+    clearTimeout(timer)
+    server.stop()
+  }
+}
+
+/** The Codex process that has a thread open keeps its lock file locked. Windows then refuses a read of the file. */
+export function isLocked(path: string): boolean {
+  try {
+    readFileSync(path)
+    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EBUSY'
+  }
+}
+
+function openThreads(): string[] {
+  const folder = join(codexHome, 'thread-writer-locks')
+  if (!existsSync(folder)) return []
+  return readdirSync(folder)
+    .filter((file) => /^[0-9a-f].*\.lock$/.test(file) && isLocked(join(folder, file)))
+    .map((file) => file.slice(0, -'.lock'.length))
+}
+
+/** One transcript file. A thread gets one more file, with its own id, after an undo. */
+interface Rollout {
+  thread: string
+  file: string
+  path: string
+}
+
+/** All transcript files, oldest first. */
+function rollouts(): Rollout[] {
+  return ['sessions', 'archived_sessions']
+    .map((name) => join(codexHome, name))
+    .filter((folder) => existsSync(folder))
+    .flatMap((folder) => readdirSync(folder, { recursive: true, withFileTypes: true }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((item) => {
+      const match = /^rollout-[\dT-]{19}-([0-9a-f-]{36})(?:_([0-9a-f-]{36}))?\.jsonl(\.zst)?$/.exec(item.name)
+      return match ? [{ thread: match[1]!, file: match[2] ?? match[1]!, path: join(item.parentPath, item.name) }] : []
+    })
+}
+
+/** Reads the newest file of the thread, after the part of the older files that it continues. */
+async function* readThread(id: string): AsyncGenerator<Entry> {
+  const all = rollouts()
+  const parts: { path: string; before: number }[] = []
+  let rollout = all.findLast(({ thread }) => thread === id)
+  let before = Infinity
+  while (rollout) {
+    parts.unshift({ path: rollout.path, before })
+    const base = await codexBase(rollout.path)
+    before = base?.before ?? 0
+    rollout = base && all.find(({ file }) => file === base.file)
+  }
+  for (const part of parts) yield* readCodex(part.path, part.before)
+}
+
+/** An open thread is idle when its last turn has ended. */
+export function stateOf(path: string): State {
+  const file = openSync(path, 'r')
+  try {
+    const { size } = fstatSync(file)
+    const tail = Buffer.alloc(Math.min(size, TAIL_BYTES))
+    readSync(file, tail, 0, tail.length, size - tail.length)
+    const events = [...tail.toString().matchAll(/"type":"event_msg","payload":\{"type":"(task_started|task_complete|turn_aborted)"/g)]
+    const last = events.at(-1)?.[1]
+    // A long turn can start before the tail. A short file without a turn is a new thread.
+    if (!last) return size > TAIL_BYTES ? 'busy' : 'idle'
+    return last === 'task_started' ? 'busy' : 'idle'
+  } finally {
+    closeSync(file)
+  }
+}
+
+/** Codex (App, CLI and IDE), through its own command-line program and its transcript files. */
+export const codex: Provider = {
+  name: 'codex',
+
+  // In a subagent this is the main thread, which is the one that can get an answer.
+  self: (env) => env.CODEX_SESSION_ID || env.CODEX_THREAD_ID || undefined,
+
+  async list() {
+    if (!existsSync(codexHome)) throw new CrosstalkError('Codex is not installed.', EXIT.unavailable)
+    const ids = openThreads()
+    if (!ids.length) return []
+    return (await openThreadDetails(ids)).map((item: any): Session => ({
+      provider: 'codex',
+      id: item.id,
+      title: item.name ?? (item.preview?.trim().split('\n')[0].slice(0, 80) || undefined),
+      state: item.path && existsSync(item.path) ? stateOf(item.path) : 'unknown',
+      folder: item.cwd,
+      updated: new Date(item.updatedAt * 1000).toISOString(),
+    }))
+  },
+
+  find: (idStart) => [...new Set(rollouts().map(({ thread }) => thread))].filter((id) => id.startsWith(idStart)),
+
+  read: readThread,
+
+  async send(id, text) {
+    const { code, stdout, stderr } = await run('codex', ['queue', '--thread', id, '--message', text])
+    return code === 0 ? { delivered: true } : { delivered: false, reason: `"codex queue" failed (${code}). ${(stderr || stdout).trim()}` }
+  },
+}

@@ -10,7 +10,8 @@
   "scripts": {
     "check": "tsc",
     "test": "node --test \"test/*.test.ts\"",
-    "test:live": "node test/live.ts"
+    "test:live": "node test/live.ts",
+    "test:live:codex": "node test/live-codex.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
