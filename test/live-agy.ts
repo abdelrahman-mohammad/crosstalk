@@ -23,12 +23,23 @@ const script = cli.replaceAll('\\', '/')
 const model = ['--model', 'gemini-helium-low']
 const windows: number[] = []
 let headless: ChildProcess | undefined
+/** Set when the cleanup starts. After that, the test must not start a program. */
+let ending: Promise<void> | undefined
+/** The last start of a window or a server. The cleanup waits for it, because it can only stop what it knows. */
+let starting: Promise<unknown> | undefined
+
+function start(...args: Parameters<typeof run>): ReturnType<typeof run> {
+  assert.ok(!ending, 'The test was stopped.')
+  const result = run(...args)
+  starting = result
+  return result
+}
 
 /** Opens a window as a person does, with its own console. The values come in variables, so they are never code. */
 async function openWindow(prompt: string, ...options: string[]): Promise<number> {
   const command = "(Start-Process -PassThru -WindowStyle Minimized -WorkingDirectory $env:WORK -FilePath conhost.exe -ArgumentList $env:ARGUMENTS).Id"
   const args = [program!, ...options, ...model, '--prompt-interactive', prompt].map((value) => `"${value}"`).join(' ')
-  const { stdout, stderr } = await run('powershell', ['-NoProfile', '-Command', command], { ...process.env, WORK: work, ARGUMENTS: args, PSModulePath: undefined })
+  const { stdout, stderr } = await start('powershell', ['-NoProfile', '-Command', command], { ...process.env, WORK: work, ARGUMENTS: args, PSModulePath: undefined })
   const pid = Number(stdout.trim())
   assert.ok(pid, stderr)
   windows.push(pid)
@@ -37,7 +48,8 @@ async function openWindow(prompt: string, ...options: string[]): Promise<number>
 
 /** This keeps a session busy until the test writes the file. */
 const waitFor = (file: string) => `Run this exact command in the shell one time and wait until it ends: node wait.js ${file}`
-const stop = (pid: number) => run('taskkill', ['/PID', String(pid), '/T', '/F'])
+/** Windows can give the id of an ended process to another program, so the image name must also agree. */
+const stop = (pid: number, image: string) => run('taskkill', ['/PID', String(pid), '/T', '/F', '/FI', `IMAGENAME eq ${image}`])
 const saved = (): string[] => (existsSync(join(agy.folder, 'brain')) ? readdirSync(join(agy.folder, 'brain')) : [])
 /** A session appears late, so an error is not the end. The last one is in the output. */
 let problem = ''
@@ -61,6 +73,29 @@ async function send(to: string, text: string, from: string | undefined, ...optio
   return result.stdout
 }
 
+async function removeAll() {
+  await starting
+  if (headless?.pid && headless.exitCode === null) await stop(headless.pid, 'agy.exe')
+  for (const pid of windows) await stop(pid, 'conhost.exe')
+  await run(program!, ['server', 'stop'])
+  // The folder is new, so each server in it belongs to this test.
+  for (const { pid } of findServers(agy)) await stop(pid, 'agy.exe')
+  // agy saves a sign-in token in this folder, so an error here must not stay hidden.
+  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 })
+}
+const cleanUp = () => (ending ??= removeAll())
+
+// Node does not run `finally` on Ctrl+C. A second Ctrl+C must not stop the cleanup.
+process.on('SIGINT', () => {
+  cleanUp().then(
+    () => process.exit(130),
+    (error) => {
+      console.error(error)
+      process.exit(1)
+    },
+  )
+})
+
 try {
   mkdirSync(join(agy.folder, 'cache'), { recursive: true })
   mkdirSync(work)
@@ -74,7 +109,7 @@ try {
 
   // On a busy computer this command gives up and ends its server, so it can need more than one attempt.
   await until('the shared server runs', async () => {
-    const { code, stderr } = await run(program, ['server', 'start'])
+    const { code, stderr } = await start(program, ['server', 'start'])
     if (code !== 0) console.error(`Again: ${stderr.trim()}`)
     return existsSync(join(agy.folder, 'daemon', 'cli-server.json'))
   })
@@ -90,6 +125,7 @@ try {
   assert.equal(findServers(agy).length, 2, 'Each session must have another server.')
   console.log('ok  a session with the shared server and one with its own server are in the list')
 
+  assert.ok(!ending, 'The test was stopped.')
   headless = spawn(program, [...model, '-p', waitFor('never')], { cwd: work, stdio: 'ignore', windowsHide: true })
   const printing = await until('agy -p has a conversation open', async () =>
     saved().find((id) => !sessions.includes(id) && isLocked(join(agy.folder, 'presence', `${id}.lock`))),
@@ -150,7 +186,7 @@ try {
   }
   console.log('ok  an agent of each session sends a message by itself and gets the reply')
 
-  await stop(ownWindow)
+  await stop(ownWindow, 'conhost.exe')
   await until('the closed session leaves the list', async () => !(await list()).some(({ id }) => id === own))
   for (const options of [[], ['--as', 'user']]) {
     const late = await crosstalk(['send', `antigravity:${own}`, 'Reply: NEVERTWO', ...options], { antigravity: shared })
@@ -170,11 +206,5 @@ try {
   if (problem) console.error(`The last problem of the list: ${problem}`)
   throw error
 } finally {
-  if (headless?.pid && headless.exitCode === null) await stop(headless.pid)
-  for (const pid of windows) await stop(pid)
-  await run(program, ['server', 'stop'])
-  // The folder is new, so each server in it belongs to this test.
-  for (const { pid } of findServers(agy)) await run('taskkill', ['/PID', String(pid), '/T', '/F', '/FI', 'IMAGENAME eq agy.exe'])
-  // agy saves a sign-in token in this folder, so an error here must not stay hidden.
-  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 })
+  await cleanUp()
 }
