@@ -22,7 +22,7 @@ Not in scope: to start or own sessions, to relay between machines, a user interf
 
 ## Messages
 
-The sender comes from the environment (tested): `CLAUDE_CODE_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID` or `CODEX_SESSION_ID`. If more than one is set, the command asks for `--from`.
+The sender comes from the environment (tested): `CLAUDE_CODE_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID` or `CODEX_SESSION_ID`. If more than one is set, the command asks for `--from`, which can only select one of them. If none is set, as for a person or a script, `--from` can name any running session.
 
 The header is necessary. In Claude Code, the built-in reply address points to a process that has ended. Antigravity names no sender. Codex shows the message as a user message.
 

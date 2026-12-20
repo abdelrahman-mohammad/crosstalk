@@ -8,7 +8,7 @@ import { claude } from './claude.ts'
 import { codex } from './codex.ts'
 import { authorFor, stateFolder } from './config.ts'
 import { LoopLimit } from './limit.ts'
-import { checkText, compose, describe, findSender, type Sender } from './message.ts'
+import { checkText, compose, findSender } from './message.ts'
 import { CrosstalkError, EXIT, type Entry, type EntryKind, type Provider, type Session } from './types.ts'
 
 const providers: Provider[] = [claude, antigravity, codex]
@@ -24,6 +24,7 @@ An address is claude:<id>, antigravity:<id> or codex:<id>. The exact title or th
 read shows the last 20 messages. --tools adds tool calls, tool results and system messages.
 read --after <cursor> shows only what is new after an earlier read.
 send puts a message in the queue of a running session. An answer comes to you as a new message.
+--from selects your own session when the environment names more than one. Without one, it names any running session.
 --as user sends the text without a header, as the words of the user of that session. The default is agent.
 Change the default with { "sendAs": "user" } in ${join(stateFolder, 'config.json')}
 
@@ -98,18 +99,10 @@ function messageText(words: string[], file: string | undefined): string {
   }
 }
 
-async function senderOf(from: string | undefined): Promise<Sender | undefined> {
-  if (from) return describe(await findRunning(from, providers))
-  const address = findSender(providers, process.env)
-  if (!address) return
-  // The address from the environment is correct also when the list is not available. Only the title is lost.
-  return findRunning(address, providers).then(describe, () => ({ address }))
-}
-
 async function send(address: string, words: string[], options: { file?: string; from?: string; as?: string }) {
   const text = messageText(words, options.file)
   checkText(text)
-  const [session, sender] = await Promise.all([findRunning(address, providers), senderOf(options.from)])
+  const [session, sender] = await Promise.all([findRunning(address, providers), findSender(providers, process.env, options.from)])
   const to = `${session.provider}:${session.id}`
   const from = sender?.address ?? 'script'
   if (from === to) throw new CrosstalkError('A session cannot send a message to itself.', EXIT.usage)
