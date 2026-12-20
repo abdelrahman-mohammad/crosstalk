@@ -12,8 +12,8 @@ Report a vulnerability [privately on GitHub](https://github.com/abdelrahman-moha
 ## Known limits
 
 - The header cannot force the receiver to be careful, and a message can contain a prompt injection. The permissions of each agent are the true limit.
-- The header tells the receiver to answer without asking its user, so it can give information to another agent that the user did not want to share. With the allow rules from the README, no approval shows the answer first.
-- An agent writes its answer into a shell command. If it copies `$NAME`, `$(...)` or a backtick from a message, its shell can put in a value or run a command. The skill tells it to use `--file` for such text, but an agent without the skill sees only the header.
+- The header tells the receiver to answer without asking its user, so it can give information to another agent that the user did not want to share. With the allow rules from the README, no approval shows the answer first. `--file` can read each file that the user can read, also when the rules of the agent refuse that file.
+- An agent writes its answer into a shell command. If it copies `$NAME`, `%NAME%`, `$(...)`, a quote or a backtick from a message, its shell can put in a value or run a command. The skill tells it to use `--file` for such text, but an agent without the skill sees only the header.
 - With `--as user` or `sendAs`, an agent speaks as the user of the other session. The Claude Code plugin submits every text that a program writes into its inbox folder.
 - crosstalk does not protect programs of the same user from each other. They can already read the transcripts and call the agent programs.
 - The message text is visible in the process list for a short time.
