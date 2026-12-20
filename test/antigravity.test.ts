@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import fs from 'node:fs'
-import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { createServer, type RequestListener } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { after, afterEach, beforeEach, mock, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { EXIT } from '../src/types.ts'
 
 // The provider finds its folders when it loads, so the variables must be set first.
 const home = fs.mkdtempSync(join(tmpdir(), 'crosstalk-antigravity-'))
 Object.assign(process.env, { USERPROFILE: home, HOME: home, LOCALAPPDATA: join(home, 'local') })
-const { antigravity } = await import('../src/antigravity.ts')
+const { agy, antigravity, app: appInfo, callServer } = await import('../src/antigravity.ts')
 const { findRunning } = await import('../src/address.ts')
 
 const app = join(home, '.gemini', 'antigravity')
@@ -247,4 +249,108 @@ test('transcripts of the App and of the CLI are found', async () => {
   assert.deepEqual(antigravity.find('0000000').sort(), [red, blue])
   assert.equal((await Array.fromAsync(antigravity.read(blue)))[0]?.text, 'from the App')
   assert.deepEqual(await Array.fromAsync(antigravity.read(red)), [])
+})
+
+test('agentapi is never a program in the current folder', async () => {
+  const { LOCALAPPDATA, PATH } = process.env
+  try {
+    delete process.env.LOCALAPPDATA
+    process.env.PATH = ['', '.', 'tools', home].join(';')
+    // The query gives a new copy of the module, which reads the variables again.
+    const fresh: typeof import('../src/antigravity.ts') = await import(`${'../src/antigravity.ts'}?without-local-app-data`)
+    assert.deepEqual(fresh.app.agentapi(), [])
+    assert.deepEqual(fresh.agy.agentapi(), [join(home, 'agy.exe')])
+  } finally {
+    Object.assign(process.env, { LOCALAPPDATA, PATH })
+  }
+  assert.ok([...agy.agentapi(), ...appInfo.agentapi()].every(isAbsolute))
+})
+
+/** Starts a server that only this test uses, and gives its port. */
+async function listen(answer: RequestListener): Promise<number> {
+  const server = createServer(answer)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  return (server.address() as AddressInfo).port
+}
+
+test('a call to the local server does not go to a proxy', async () => {
+  await serve(app, first, { [red]: 'IDLE' })
+  let proxied = 0
+  const proxy = `http://127.0.0.1:${await listen((_, response) => {
+    proxied++
+    response.writeHead(502).end()
+  })}`
+  const { NO_PROXY, no_proxy, ...rest } = process.env
+  // Node reads these variables only when it starts.
+  const env = { ...rest, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy, http_proxy: proxy }
+  const cliFile = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+  const child = childProcess.spawn(process.execPath, [cliFile, 'list', '--provider', 'antigravity'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
+  let output = ''
+  child.stdout.on('data', (part) => (output += part))
+  await once(child, 'close')
+  assert.equal(proxied, 0)
+  assert.match(output, new RegExp(red))
+})
+
+const call = (port: number, token = TOKEN) => callServer({ program: appInfo, pid: first, port, token }, 'ListConversations', {})
+const failure = (message: RegExp) => ({ exitCode: EXIT.unavailable, message })
+
+test('a redirect of the local server is not followed', async () => {
+  let followed = 0
+  const target = await listen((_, response) => {
+    followed++
+    response.end('{}')
+  })
+  const port = await listen((_, response) => response.writeHead(307, { Location: `http://127.0.0.1:${target}/` }).end())
+  await assert.rejects(call(port), failure(/did not answer ListConversations: HTTP 307$/))
+  assert.equal(followed, 0)
+})
+
+test('a token that cannot be in a header is in no error', async () => {
+  const port = await listen((_, response) => response.end('{}'))
+  await assert.rejects(call(port, `${TOKEN}\nx`), (error: Error) => {
+    assert.match(error.message, /did not answer ListConversations/)
+    assert.doesNotMatch(error.message, new RegExp(TOKEN))
+    return true
+  })
+})
+
+test('an answer is read as UTF-8, also when a character is in two parts', async () => {
+  const bytes = Buffer.from('{"title":"L\u00f6sche \u{1f600}"}')
+  const port = await listen(async (_, response) => {
+    for (const byte of bytes) {
+      response.write(Buffer.of(byte))
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    response.end()
+  })
+  assert.deepEqual(await call(port), { title: 'L\u00f6sche \u{1f600}' })
+})
+
+test('a broken, a cut and a late answer are errors, and a closed port is a server that is gone', async () => {
+  await assert.rejects(call(await listen((_, response) => response.end('{"a'))), failure(/did not answer ListConversations: .*JSON/))
+  const cut = await listen((_, response) => {
+    response.writeHead(200, { 'Content-Length': 100 }).write('{')
+    setImmediate(() => response.destroy())
+  })
+  await assert.rejects(call(cut), failure(/did not answer ListConversations/))
+
+  const limits: number[] = []
+  const timeout = AbortSignal.timeout
+  mock.method(AbortSignal, 'timeout', (limit: number) => {
+    limits.push(limit)
+    return timeout.call(AbortSignal, 300)
+  })
+  const late = failure(/did not answer ListConversations: The operation was aborted due to timeout$/)
+  await assert.rejects(call(await listen(() => {})), late)
+  await assert.rejects(call(await listen((_, response) => void response.write('{'))), late)
+  assert.deepEqual(limits, [15_000, 15_000])
+
+  const { port, stop } = await serve(app, first, {})
+  await stop()
+  assert.equal(await call(port), undefined)
 })

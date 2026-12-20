@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { Agent, request, type IncomingMessage } from 'node:http'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,15 +25,15 @@ export const app: Program = {
   name: 'Antigravity App',
   folder: join(gemini, 'antigravity'),
   serverFile: /^hub_\d+\.json$/,
-  agentapi: () => [join(localAppData, 'Programs', 'antigravity', 'resources', 'bin', 'language_server.exe')],
+  agentapi: () => [join(localAppData, 'Programs', 'antigravity', 'resources', 'bin', 'language_server.exe')].filter(isAbsolute),
 }
 
 export const agy: Program = {
   name: 'Antigravity CLI',
   folder: join(gemini, 'antigravity-cli'),
   serverFile: /^cli_\d+\.json$/,
-  // Windows also looks for a bare name in the current folder, and the program gets the token. So look only in the path.
-  agentapi: () => [join(localAppData, 'agy', 'bin'), ...(process.env.PATH ?? '').split(';').filter(isAbsolute)].map((folder) => join(folder, 'agy.exe')),
+  // Windows also looks for a bare name in the current folder, and the program gets the token. So use only full paths.
+  agentapi: () => [join(localAppData, 'agy', 'bin'), ...(process.env.PATH ?? '').split(';')].filter(isAbsolute).map((folder) => join(folder, 'agy.exe')),
 }
 
 /** A local server of a running program. The token must not get into a command line, an error or an output. */
@@ -73,6 +74,24 @@ export function findServers(program: Program): Server[] {
     .filter(({ pid, port, token }) => Number.isInteger(pid) && Number.isInteger(port) && typeof token === 'string' && isAlive(pid))
 }
 
+/** Sends JSON to a local port and gives the JSON answer. Its own agent never uses a proxy, as `fetch` can do, so the token stays on this computer. */
+async function post(port: number, path: string, headers: Record<string, string>, body: object): Promise<any> {
+  const signal = AbortSignal.timeout(15_000)
+  try {
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      request({ host: '127.0.0.1', port, path, method: 'POST', headers, agent: new Agent(), signal }, resolve).on('error', reject).end(JSON.stringify(body))
+    })
+    const { statusCode = 0 } = response
+    if (statusCode < 200 || statusCode > 299) {
+      response.destroy()
+      throw new Error(`HTTP ${statusCode}`)
+    }
+    return JSON.parse(Buffer.concat(await Array.fromAsync(response)).toString())
+  } catch (error) {
+    throw signal.aborted ? signal.reason : error
+  }
+}
+
 /**
  * Calls a method of the local server. These methods are not documented, so an update can break them.
  * The result is undefined when nothing listens on the port: the file is old, and its process id belongs to another program now.
@@ -84,16 +103,10 @@ export async function callServer(
 ): Promise<any> {
   const service = method === 'SendUserCascadeMessage' ? 'exa.language_server_pb.LanguageServerService' : 'product.v1.ConversationService'
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/${service}/${method}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'x-antigravity-csrf-token': token },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    return await response.json()
+    const headers = { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'x-antigravity-csrf-token': token }
+    return await post(port, `/${service}/${method}`, headers, body)
   } catch (error) {
-    if (((error as Error).cause as NodeJS.ErrnoException | undefined)?.code === 'ECONNREFUSED') return
+    if ((error as NodeJS.ErrnoException).code === 'ECONNREFUSED') return
     throw new CrosstalkError(`The ${program.name} did not answer ${method}: ${(error as Error).message}`, EXIT.unavailable)
   }
 }
