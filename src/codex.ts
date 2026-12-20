@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { closeSync, type Dirent, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
+import { closeSync, type Dirent, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -109,19 +109,37 @@ interface Rollout {
   path: string
 }
 
-/** All files below the folder, also through links. The recursive mode of `readdirSync` stops when one folder disappears. */
-function filesBelow(folder: string): Dirent[] {
+/** True for a folder and for a link to one. A link that only leads to itself is no folder. */
+function isFolder(item: Dirent, path: string): boolean {
+  if (!item.isSymbolicLink()) return item.isDirectory()
+  try {
+    return ifPresent(() => statSync(path))?.isDirectory() ?? false
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ELOOP') return false
+    throw error
+  }
+}
+
+/**
+ * All files below the folder, also through links. `done` holds the real path of each folder that was read, so a link back does not start a loop.
+ * The recursive mode of `readdirSync` stops when one folder disappears.
+ */
+function filesBelow(folder: string, done: Set<string>): Dirent[] {
+  // Only the native function gives one spelling for a path on Windows.
+  const real = ifPresent(() => realpathSync.native(folder))
+  if (!real || done.has(real)) return []
+  done.add(real)
   return (ifPresent(() => readdirSync(folder, { withFileTypes: true })) ?? []).flatMap((item) => {
     const path = join(folder, item.name)
-    const isFolder = item.isSymbolicLink() ? ifPresent(() => statSync(path))?.isDirectory() : item.isDirectory()
-    return isFolder ? filesBelow(path) : [item]
+    return isFolder(item, path) ? filesBelow(path, done) : [item]
   })
 }
 
 /** All transcript files, oldest first. */
-function rollouts(): Rollout[] {
+export function rollouts(): Rollout[] {
+  const done = new Set<string>()
   return ['sessions', 'archived_sessions']
-    .flatMap((name) => filesBelow(join(codexHome, name)))
+    .flatMap((name) => filesBelow(join(codexHome, name), done))
     .sort((a, b) => a.name.localeCompare(b.name))
     .flatMap((item) => {
       const match = /^rollout-[\dT-]{19}-([0-9a-f-]{36})(?:_([0-9a-f-]{36}))?\.jsonl(\.zst)?$/.exec(item.name)

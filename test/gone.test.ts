@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, afterEach, mock, test } from 'node:test'
+import { after, afterEach, mock, test, type TestContext } from 'node:test'
 
 // Other programs remove folders and files while crosstalk searches. These tests do it between two steps of a search.
 // Each provider finds its folder when it loads, so the variables must be set first.
@@ -16,7 +16,7 @@ const sessions = join(home, 'codex', 'sessions')
 const appData = join(home, '.gemini', 'antigravity')
 Object.assign(process.env, { CLAUDE_CONFIG_DIR: join(home, 'claude'), CODEX_HOME: join(home, 'codex'), USERPROFILE: home, HOME: home })
 const { claude } = await import('../src/claude.ts')
-const { codex } = await import('../src/codex.ts')
+const { codex, rollouts } = await import('../src/codex.ts')
 const { antigravity } = await import('../src/antigravity.ts')
 
 after(() => fs.rmSync(home, { recursive: true }))
@@ -104,14 +104,44 @@ test('a Codex folder that disappears does not stop the search', () => {
   assert.deepEqual(codex.find('01a0'), [thread(2)])
 })
 
-test('the Codex search reads a linked folder and shows a missing permission', () => {
+/** Makes links in the sessions folder for one test. Only the links are removed after it, not their targets. Junctions need no admin rights. */
+function link(t: TestContext, links: Record<string, string>) {
+  for (const [name, target] of Object.entries(links)) {
+    fs.symlinkSync(target, join(sessions, name), 'junction')
+    t.after(() => fs.unlinkSync(join(sessions, name)))
+  }
+}
+
+test('the Codex search reads a linked folder and shows a missing permission', (t) => {
   write(sessions, '2026', '02', rollout(2))
   write(home, 'other', rollout(3))
-  fs.symlinkSync(join(home, 'other'), join(sessions, 'link'), 'junction')
+  link(t, { link: join(home, 'other') })
   assert.deepEqual(codex.find('01a0'), [thread(2), thread(3)])
   fail('EPERM', 'readdirSync', join(sessions, '2026'))
   assert.throws(() => codex.find('01a0'), { code: 'EPERM' })
 })
+
+const other = join(home, 'other')
+const linkCases: Record<string, Record<string, string>> = {
+  'a link to nothing': { a: join(home, 'nothing') },
+  'a link to itself': { a: join(sessions, 'a') },
+  'two links to each other': { a: join(sessions, 'b'), b: join(sessions, 'a') },
+  'a link to its parent folder': { a: sessions },
+  'two links to their parent folder': { a: sessions, b: sessions },
+  'a link to the Codex folder': { a: join(home, 'codex') },
+  'a second link to the same folder': { a: other },
+  // Windows does not see a difference between upper and lower case in a path.
+  'a link with another spelling of its target': { a: process.platform === 'win32' ? other.toUpperCase() : other },
+}
+for (const [name, links] of Object.entries(linkCases)) {
+  test(`the Codex search finds each transcript one time with ${name}`, (t) => {
+    write(sessions, '2026', '02', rollout(2))
+    write(other, rollout(3))
+    write(home, 'codex', 'archived_sessions', rollout(4))
+    link(t, { ...links, normal: other })
+    assert.deepEqual(rollouts().map((item) => item.thread), [thread(2), thread(3), thread(4)])
+  })
+}
 
 test('an Antigravity hub file that disappears does not stop the search for the App', async () => {
   const server = createServer((_, response) => response.end('{"conversations":[{"id":"one"}]}'))
