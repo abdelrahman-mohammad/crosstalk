@@ -13,6 +13,7 @@
     "check": "tsc",
     "test": "node --test \"test/*.test.ts\"",
     "test:live": "node test/live.ts",
+    "test:live:agy": "node test/live-agy.ts",
     "test:live:codex": "node test/live-codex.ts"
   },
   "devDependencies": {

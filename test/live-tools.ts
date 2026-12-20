@@ -21,7 +21,7 @@ export async function startClaude(...options: string[]): Promise<void> {
 }
 
 export async function until<T>(what: string, check: () => Promise<T | undefined | false>): Promise<T> {
-  const end = Date.now() + 90_000
+  const end = Date.now() + 180_000
   while (Date.now() < end) {
     const value = await check()
     if (value) return value
@@ -46,5 +46,6 @@ export function crosstalk(args: string[], sender: { claude?: string; antigravity
     CODEX_SESSION_ID: sender.codex,
     CODEX_THREAD_ID: undefined,
   }
-  return run(process.execPath, [cli, ...args], env)
+  // Longer than the limit of each program that the command starts, so the command itself reports a slow one.
+  return run(process.execPath, [cli, ...args], env, 180_000)
 }
