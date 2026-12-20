@@ -2,16 +2,18 @@
 // It needs Claude Code and a running Antigravity App, and it uses a small part of both plans.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { agentapi, antigravity, callHub } from '../src/antigravity.ts'
+import { agentapi, antigravity, app, callServer, findServers } from '../src/antigravity.ts'
 import { claude } from '../src/claude.ts'
 import { run } from '../src/run.ts'
 import { asUser, cli, crosstalk, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
 
+const [server] = findServers(app)
+assert.ok(server, 'The Antigravity App is not running.')
 let claudeId: string | undefined
 let antigravityId: string | undefined
 try {
   await startClaude('--plugin-dir', fileURLToPath(new URL('../receiver', import.meta.url)))
-  const created = await agentapi(['new-conversation', '--model=flash_lite', `--title=${tag}`, task])
+  const created = await agentapi(server, ['new-conversation', '--model=flash_lite', `--title=${tag}`, task])
   antigravityId = created.response?.newConversation?.conversationId
   assert.ok(antigravityId, created.error)
   claudeId = (await until('the Claude session is in the list', async () => (await claude.list()).find(({ title }) => title === tag))).id
@@ -77,5 +79,5 @@ try {
     await run('claude', ['stop', claudeId.slice(0, 8)])
     await run('claude', ['rm', claudeId.slice(0, 8)])
   }
-  if (antigravityId) await callHub('DeleteConversation', { conversationId: antigravityId })
+  if (antigravityId) await callServer(server, 'DeleteConversation', { conversationId: antigravityId })
 }

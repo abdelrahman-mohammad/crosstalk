@@ -32,9 +32,23 @@ export function matchSession(sessions: Session[], target: string): Session | und
 /** Finds a session that can get a message, or fails with the reason. */
 export async function findRunning(address: string, providers: Provider[]): Promise<Session> {
   const { provider, target } = parseAddress(address, providers)
-  const session = matchSession(await provider.list(), target)
-  if (!session) throw new CrosstalkError(`No running ${provider.name} session is "${target}". "crosstalk list" shows them.`, EXIT.usage)
-  return session
+  const problems: string[] = []
+  let failure: unknown
+  const sessions = await provider.list((problem) => problems.push(problem)).catch((error): Session[] => {
+    failure = error
+    return []
+  })
+  const session = matchSession(sessions, target)
+  // A session that the list does not show could have the same title, so only the full id is sure when a part is missing.
+  if (session && (!problems.length || session.id === target)) return session
+
+  const reason = target.length >= MIN_ID_START ? provider.unreachable?.(target) : undefined
+  if (reason) throw new CrosstalkError(`${provider.name}:${target} cannot get a message. ${reason}`, EXIT.notDelivered)
+  if (failure) throw failure
+  if (problems.length) {
+    throw new CrosstalkError(`"${target}" is not clear, because a part of the ${provider.name} sessions is missing: ${problems.join(' ')}`, EXIT.unavailable)
+  }
+  throw new CrosstalkError(`No running ${provider.name} session is "${target}". "crosstalk list" shows them.`, EXIT.usage)
 }
 
 /** As findRunning, but by id it also finds sessions that have ended. */

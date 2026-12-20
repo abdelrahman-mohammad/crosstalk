@@ -42,7 +42,7 @@ const warn = (text: string) => console.error(`crosstalk: ${text}`)
 async function list({ provider: name, json }: { provider?: string; json?: boolean }) {
   const chosen = providers.filter((provider) => !name || provider.name === name)
   if (!chosen.length) throw new CrosstalkError(`There is no provider "${name}".`, EXIT.usage)
-  const results = await Promise.allSettled(chosen.map((provider) => provider.list()))
+  const results = await Promise.allSettled(chosen.map((provider) => provider.list(warn)))
   const sessions: Session[] = []
   for (const result of results) {
     if (result.status === 'fulfilled') sessions.push(...result.value)
