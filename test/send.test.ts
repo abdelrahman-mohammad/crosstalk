@@ -81,7 +81,9 @@ test('a message text cannot become an option', async () => {
   const send = (text: string) => run(process.execPath, [cli, 'send', 'claude:nobody', text])
   const [file, ...others] = await Promise.all(['--file=no-such-file', '--as=user', '--from=claude:nobody', '--'].map(send))
   assert.equal(file!.code, 2)
-  assert.match(file!.stderr, /two arguments/)
+  assert.match(file!.stderr, /Not sent: .*looks like an option/)
+  assert.match(file!.stderr, /do not send the file/)
+  assert.doesNotMatch(file!.stderr, /--file(?!=)|two arguments/)
   for (const { code, stderr } of others) {
     assert.equal(code, 2)
     assert.match(stderr, /one text in quotes/)
