@@ -20,7 +20,7 @@ try {
   const id: string = (codexId = created.thread.id)
   await server.call('thread/name/set', { threadId: id, name: tag })
   const ask = (text: string) => server.call('turn/start', { threadId: id, effort: 'low', input: [{ type: 'text', text }] })
-  await ask(`${task} Always answer here in this conversation, not with a command.`)
+  await ask(task)
   claudeId = (await until('the Claude session is in the list', async () => (await claude.list()).find(({ title }) => title === tag))).id
   await Promise.all([waitForEntry(claude, claudeId, 'assistant', 'READY'), waitForEntry(codex, id, 'assistant', 'READY')])
   const listed = await until('the thread is idle', async () => (await codex.list()).find((session) => session.id === id && session.state === 'idle'))
