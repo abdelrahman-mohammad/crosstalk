@@ -24,7 +24,7 @@ crosstalk send codex:3f2a9c1e "The build is green. Can you review the branch?"
 | Claude Code CLI and desktop app, also background sessions | yes | at once |
 | Claude Code cloud sessions | no | |
 | Antigravity App | yes | at once |
-| Antigravity CLI (`agy`) | no, [planned](https://github.com/abdelrahman-mohammad/crosstalk/issues/18) | |
+| Antigravity CLI (`agy`) | yes, but a session of `agy -p` cannot get a message | at once |
 | Codex App and CLI | yes | up to 10 seconds |
 | Codex IDE extension | not tested | |
 
@@ -43,7 +43,12 @@ npm link
 Then set up each agent that you use:
 
 - **Claude Code:** link `skills/crosstalk` into `~/.claude/skills`. If sessions hold messages for approval, set `crossSessionInbound` to `accept` in the user settings.
-- **Antigravity:** add the `skills` folder to `~/.gemini/config/skills.json`. Unless you use the Turbo preset, add the allow rule `command(crosstalk)`.
+- **Antigravity App and CLI:** add the `skills` folder to `~/.gemini/config/skills.json`. Unless you use the Turbo preset, add the allow rule `command(crosstalk)` in the App. The CLI needs a rule for the full command line, in `permissions.allow` of `~/.gemini/antigravity-cli/settings.json`. This one refuses the characters that can start a second command:
+
+  ```json
+  "command(regex:crosstalk( [^;&|<>$`(){}@\\r\\n]*)?)"
+  ```
+
 - **Codex:** link `skills/crosstalk` into `~/.agents/skills` and put the `codex` command on the path, also if you use only the App. To send without an approval each time, add `prefix_rule(pattern = ["crosstalk", "send"], decision = "allow")` to `~/.codex/rules/default.rules`.
 
 ## What the receiver sees
