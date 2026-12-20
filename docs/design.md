@@ -18,6 +18,7 @@ Not in scope: to start or own sessions, to relay between machines, a user interf
 - `send` finds only running sessions. `read` also finds ended ones, by id.
 - The start of an id needs 6 characters or more. If more than one session agrees, the command lists them and stops.
 - "Delivered" means that the message is in the queue of the receiver, not that the agent read it.
+- A file or folder that disappears during a search counts as not there. Every other error is shown.
 - There is no blocking wait. A reply is a new message in the other direction.
 
 ## Messages

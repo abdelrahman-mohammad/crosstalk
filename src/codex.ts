@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
+import { closeSync, type Dirent, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { ifPresent } from './files.ts'
 import { codexBase, readCodex } from './reader.ts'
 import { run } from './run.ts'
 import { CrosstalkError, EXIT, type Delivery, type Entry, type Provider, type Session, type State } from './types.ts'
@@ -96,8 +97,7 @@ export function isLocked(path: string): boolean {
 
 function openThreads(): string[] {
   const folder = join(codexHome, 'thread-writer-locks')
-  if (!existsSync(folder)) return []
-  return readdirSync(folder)
+  return (ifPresent(() => readdirSync(folder)) ?? [])
     .filter((file) => /^[0-9a-f].*\.lock$/.test(file) && isLocked(join(folder, file)))
     .map((file) => file.slice(0, -'.lock'.length))
 }
@@ -109,12 +109,19 @@ interface Rollout {
   path: string
 }
 
+/** All files below the folder, also through links. The recursive mode of `readdirSync` stops when one folder disappears. */
+function filesBelow(folder: string): Dirent[] {
+  return (ifPresent(() => readdirSync(folder, { withFileTypes: true })) ?? []).flatMap((item) => {
+    const path = join(folder, item.name)
+    const isFolder = item.isSymbolicLink() ? ifPresent(() => statSync(path))?.isDirectory() : item.isDirectory()
+    return isFolder ? filesBelow(path) : [item]
+  })
+}
+
 /** All transcript files, oldest first. */
 function rollouts(): Rollout[] {
   return ['sessions', 'archived_sessions']
-    .map((name) => join(codexHome, name))
-    .filter((folder) => existsSync(folder))
-    .flatMap((folder) => readdirSync(folder, { recursive: true, withFileTypes: true }))
+    .flatMap((name) => filesBelow(join(codexHome, name)))
     .sort((a, b) => a.name.localeCompare(b.name))
     .flatMap((item) => {
       const match = /^rollout-[\dT-]{19}-([0-9a-f-]{36})(?:_([0-9a-f-]{36}))?\.jsonl(\.zst)?$/.exec(item.name)
@@ -175,7 +182,7 @@ export const codex: Provider = {
       provider: 'codex',
       id: item.id,
       title: item.name ?? (item.preview?.trim().split('\n')[0].slice(0, 80) || undefined),
-      state: item.path && existsSync(item.path) ? stateOf(item.path) : 'unknown',
+      state: (item.path ? ifPresent(() => stateOf(item.path)) : undefined) ?? 'unknown',
       folder: item.cwd,
       updated: new Date(item.updatedAt * 1000).toISOString(),
     }))
