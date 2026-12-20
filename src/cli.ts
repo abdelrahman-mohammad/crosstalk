@@ -129,8 +129,9 @@ async function send(address: string, words: string[], options: { file?: string; 
 
 function parse() {
   try {
-    return parseArgs({
+    const parsed = parseArgs({
       allowPositionals: true,
+      tokens: true,
       options: {
         provider: { type: 'string' },
         last: { type: 'string' },
@@ -143,6 +144,11 @@ function parse() {
         help: { type: 'boolean', short: 'h' },
       },
     })
+    // A message text such as "--file=<path>" is one argument, so it would send the content of that file.
+    if (parsed.tokens.some((token) => token.kind === 'option' && token.name === 'file' && token.inlineValue)) {
+      throw new Error('Write --file and the path as two arguments. If the message starts with "-", put it in a file.')
+    }
+    return parsed
   } catch (error) {
     throw new CrosstalkError((error as Error).message, EXIT.usage)
   }
