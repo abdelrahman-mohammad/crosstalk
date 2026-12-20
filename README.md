@@ -24,7 +24,7 @@ crosstalk send codex:3f2a9c1e "The build is green. Can you review the branch?"
 | Claude Code CLI and desktop app, also background sessions | yes | at once |
 | Claude Code cloud sessions | no | |
 | Antigravity App | yes | at once |
-| Antigravity CLI (`agy`) | no | |
+| Antigravity CLI (`agy`) | no, [planned](https://github.com/abdelrahman-mohammad/crosstalk/issues/18) | |
 | Codex App and CLI | yes | up to 10 seconds |
 | Codex IDE extension | not tested | |
 

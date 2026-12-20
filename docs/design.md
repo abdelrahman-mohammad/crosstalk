@@ -93,7 +93,7 @@ The App writes its process id, port and token to `~/.gemini/antigravity/daemon/h
 | `language_server.exe agentapi send-message` | Documented for sidecars. Tested outside one, with `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` in the environment | **Use** |
 | `SendUserCascadeMessage` on the local port | Tested, **not documented**. In a busy conversation the text goes into the running answer, and the agent can drop its work | **Use for `--as user`** |
 | `agentapi send-message --as-user` | Refused outside a sidecar | No |
-| `agy`, the Antigravity CLI | Starts its own process with its own conversations. No documented way to attach to one that is open in the App | No |
+| `agy -p --conversation` or `agy acp` | Each starts its own process with its own conversations | No |
 
 The App holds a message until the current answer ends. If two messages wait, the agent gets both in one turn and can answer only one of them.
 
@@ -102,6 +102,18 @@ The App holds a message until the current answer ends. If two messages wait, the
 `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` (documented) works when the App is closed. `transcript_full.jsonl` beside it has the long fields without cuts (tested, **not documented**). Some conversations have no transcript (3 of 59 in a test).
 
 A tool result has no call id, and the results of parallel calls are not always in call order. So a result has a tool name only when its step made one call.
+
+### Antigravity CLI (`agy`)
+
+Not supported yet. **Decision: build it as a part of the provider `antigravity`**, as `codex` covers the Codex App and CLI. The ids are unique, the methods and the transcripts are the same, and only the data folder is different. Tested on 2026-12-20 with `agy` 1.6.1 in a separate home folder; **not documented** unless it says so.
+
+- **Connection:** each session in a terminal runs its own local server and writes process id, port and token to `~/.gemini/antigravity-cli/daemon/cli_<port>.json`, in the form of the App. Old files stay. `ListConversations`, `agentapi send-message` and `SendUserCascadeMessage` work as in the App, also in a busy conversation. `agy.exe` contains `agentapi`, so the App is not necessary.
+- **Shared server:** `agy server start` runs one server for all sessions that start with `--server`. Its file is `daemon/cli-server.json`. Sessions do not use it by default.
+- **Open conversations:** a process keeps `presence/<id>.lock` locked while it has the conversation open. A read of it fails with `EBUSY`, as in Codex. This is necessary, because each server lists all saved conversations.
+- **The owner must get the message.** Another server also accepts it, but it loads a second copy and writes into the same conversation. The Windows Restart Manager (documented) names the process that holds the lock, and the process id is in the file of the right server.
+- **`agy -p`:** holds the lock but writes no server file, so it can be read and can send, but cannot get a message.
+- **Sender:** a shell command gets `ANTIGRAVITY_CONVERSATION_ID`, as in the App. So an `agy` agent can send today, but a reply to it fails.
+- **Read:** `transcript.jsonl` and `transcript_full.jsonl` are at the same place below the data folder (documented), in the same format.
 
 ## Codex
 
@@ -142,6 +154,7 @@ Other projects can import the parsers, which have no link to the commands: `impo
 - A thread in the Codex IDE extension.
 - A message that the receiver holds for approval.
 - An Antigravity conversation that waits for a permission, or that was not opened since the App started.
+- `agy` with its usual home folder and settings, and the effect of a message on its screen.
 - `crosstalk send` inside the sandbox of Antigravity or Codex.
 
 ## Sources
