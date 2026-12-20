@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process'
-import { closeSync, type Dirent, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, type Dirent, existsSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { ifPresent } from './files.ts'
+import { isLocked } from './lock.ts'
 import { codexBase, readCodex } from './reader.ts'
 import { run } from './run.ts'
 import { CrosstalkError, EXIT, type Delivery, type Entry, type Provider, type Session, type State } from './types.ts'
@@ -82,16 +83,6 @@ async function openThreadDetails(ids: string[]): Promise<any[]> {
   } finally {
     clearTimeout(timer)
     server.stop()
-  }
-}
-
-/** The Codex process that has a thread open keeps its lock file locked. Windows then refuses a read of the file. */
-export function isLocked(path: string): boolean {
-  try {
-    readFileSync(path)
-    return false
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EBUSY'
   }
 }
 

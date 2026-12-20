@@ -1,6 +1,6 @@
 ---
 name: crosstalk
-description: List, read and message AI agent sessions of another provider on this machine, between Claude Code, the Antigravity App and Codex. Use when asked to talk to, check on or read a session in the other application, or when a message starts with "[crosstalk]".
+description: List, read and message AI agent sessions of another provider on this machine, between Claude Code, Antigravity and Codex. Use when asked to talk to, check on or read a session in the other application, or when a message starts with "[crosstalk]".
 ---
 
 # crosstalk

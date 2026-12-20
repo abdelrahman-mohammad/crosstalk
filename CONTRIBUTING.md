@@ -17,4 +17,5 @@ For more than a small fix, open an issue first.
 2. If you change a provider, run its live test and say so in the pull request, because CI cannot run it. Live tests use a small part of your plans.
    - Claude Code and Antigravity: `npm run test:live`
    - Claude Code and Codex: `npm run test:live:codex`
+   - Antigravity CLI: `npm run test:live:agy`. It opens minimized windows and uses a separate home folder.
 3. Use a [Conventional Commits](https://www.conventionalcommits.org/) title, such as `fix(codex): read a thread after an undo`.

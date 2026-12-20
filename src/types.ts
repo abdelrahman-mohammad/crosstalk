@@ -39,8 +39,10 @@ export interface Provider {
   name: ProviderName
   /** The session that runs this process, from its environment. */
   self(env: NodeJS.ProcessEnv): string | undefined
-  /** The running sessions. */
-  list(): Promise<Session[]>
+  /** The running sessions. `onProblem` gets the reason when a part of them could not be found. */
+  list(onProblem?: (problem: string) => void): Promise<Session[]>
+  /** Why this saved session cannot get a message, when the provider knows more than that it is not in the last list. */
+  unreachable?(idStart: string): string | undefined
   /** The ids of all transcripts that start with this text, also of sessions that have ended. */
   find(idStart: string): string[]
   read(id: string): AsyncGenerator<Entry>

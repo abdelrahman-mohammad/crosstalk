@@ -105,15 +105,17 @@ A tool result has no call id, and the results of parallel calls are not always i
 
 ### Antigravity CLI (`agy`)
 
-Not supported yet. **Decision: build it as a part of the provider `antigravity`**, as `codex` covers the Codex App and CLI. The ids are unique, the methods and the transcripts are the same, and only the data folder is different. Tested on 2026-12-20 with `agy` 1.6.1 in a separate home folder; **not documented** unless it says so.
+A part of the provider `antigravity`, as `codex` covers the Codex App and CLI. The ids are unique, the methods and the transcripts are the same, and only the data folder is different. Tested with `agy` 1.6.1 in a separate home folder; **not documented** unless it says so.
 
-- **Connection:** each session in a terminal runs its own local server and writes process id, port and token to `~/.gemini/antigravity-cli/daemon/cli_<port>.json`, in the form of the App. Old files stay. `ListConversations`, `agentapi send-message` and `SendUserCascadeMessage` work as in the App, also in a busy conversation. `agy.exe` contains `agentapi`, so the App is not necessary.
-- **Shared server:** `agy server start` runs one server for all sessions that start with `--server`. Its file is `daemon/cli-server.json`. Sessions do not use it by default.
+- **Connection:** each session in a terminal runs its own local server and writes `~/.gemini/antigravity-cli/daemon/cli_<port>.json`, in the form of the App. `agy server start` runs one shared server for the sessions that start with `--server`, and it writes the same file. Old files stay, so the process must be alive and the port must answer. `agy.exe` contains `agentapi`, so the App is not necessary.
 - **Open conversations:** a process keeps `presence/<id>.lock` locked while it has the conversation open. A read of it fails with `EBUSY`, as in Codex. This is necessary, because each server lists all saved conversations.
-- **The owner must get the message.** Another server also accepts it, but it loads a second copy and writes into the same conversation. The Windows Restart Manager (documented) names the process that holds the lock, and the process id is in the file of the right server.
-- **`agy -p`:** holds the lock but writes no server file, so it can be read and can send, but cannot get a message.
-- **Sender:** a shell command gets `ANTIGRAVITY_CONVERSATION_ID`, as in the App. So an `agy` agent can send today, but a reply to it fails.
-- **Read:** `transcript.jsonl` and `transcript_full.jsonl` are at the same place below the data folder (documented), in the same format.
+- **The owner must get the message.** Another server also accepts it, but it loads a second copy and writes into the same conversation. The Windows Restart Manager (documented) names the process that holds the lock, and crosstalk sends only through the server of that process. If there is no such server, or more than one, `send` fails.
+- **The search for the owner** starts Windows PowerShell, because Node cannot call the Restart Manager. It runs at most one time in a command, for all locked conversations together, and only when an `agy` server answers. PowerShell compiles the call, which took 1 second, and a minute when the computer was very busy. The same call without a compiler was blocked by a virus scanner. If the search fails, `list` shows the App sessions and a warning, and `send` accepts only the full id of a session that it found.
+- **A conversation that closes after the search:** crosstalk looks at the lock again before it sends. If the conversation moves to another process in the short time before that, crosstalk does not see it.
+- **State:** the list of a server can have an old state for a conversation of another process, so one server that says "running" is sufficient for `busy`.
+- **`agy -p`:** holds the lock but has no server, so it can be read and can send, but cannot get a message or a reply.
+- **Sandbox and allow rule:** `agy` ran a command of the agent in its sandbox, where Node cannot read the files of crosstalk. The agent then asks to run it outside, and an allow rule answers that (documented). On Windows a rule must match the full command line, so `command(crosstalk)` is not sufficient (documented). With `.*` in a `regex:` rule, `crosstalk list; <other command>` would also match, so the rule in the README refuses such characters.
+- **Sender and transcripts:** as in the App, below the other data folder (documented).
 
 ## Codex
 
@@ -155,7 +157,7 @@ Other projects can import the parsers, which have no link to the commands: `impo
 - A message that the receiver holds for approval.
 - An Antigravity conversation that waits for a permission, or that was not opened since the App started.
 - `agy` with its usual home folder and settings, and the effect of a message on its screen.
-- `crosstalk send` inside the sandbox of Antigravity or Codex.
+- `crosstalk send` inside the sandbox of the Antigravity App or Codex.
 
 ## Sources
 

@@ -7,7 +7,8 @@ import { after, test } from 'node:test'
 // The provider finds its folder when it loads, so the variable must be set first.
 const home = mkdtempSync(join(tmpdir(), 'crosstalk-codex-'))
 process.env.CODEX_HOME = home
-const { codex, isLocked, stateOf } = await import('../src/codex.ts')
+const { codex, stateOf } = await import('../src/codex.ts')
+const { isLocked } = await import('../src/lock.ts')
 after(() => rmSync(home, { recursive: true }))
 
 const thread = '01a00000-0000-7000-8000-000000000001'

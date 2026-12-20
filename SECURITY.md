@@ -6,7 +6,7 @@ Report a vulnerability [privately on GitHub](https://github.com/abdelrahman-moha
 
 - A message without the header that nobody asked for with `--as user` or `sendAs`, or a header with a wrong sender.
 - Message text that a shell or an agent program reads as a command or an option.
-- An Antigravity token that is printed, logged, stored or sent anywhere except to the App.
+- An Antigravity token that is printed, logged, stored or sent anywhere except to the App or CLI that it belongs to.
 - A way around the loop limit.
 
 ## Known limits
