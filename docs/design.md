@@ -18,11 +18,12 @@ Not in scope: to start or own sessions, to relay between machines, a user interf
 - `send` finds only running sessions. `read` also finds ended ones, by id.
 - The start of an id needs 6 characters or more. If more than one session agrees, the command lists them and stops.
 - "Delivered" means that the message is in the queue of the receiver, not that the agent read it.
+- A file or folder that disappears during a search counts as not there. Any other error while crosstalk reads a folder, also through a link, stops the search of that provider. A transcript without permission is found, and crosstalk shows the error when it reads it.
 - There is no blocking wait. A reply is a new message in the other direction.
 
 ## Messages
 
-The sender comes from the environment (tested): `CLAUDE_CODE_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID` or `CODEX_SESSION_ID`. If more than one is set, the command asks for `--from`.
+The sender comes from the environment (tested): `CLAUDE_CODE_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID` or `CODEX_SESSION_ID`. If more than one is set, the command asks for `--from`, which can only select one of them. If none is set, as for a person or a script, `--from` can name any running session.
 
 The header is necessary. In Claude Code, the built-in reply address points to a process that has ended. Antigravity names no sender. Codex shows the message as a user message.
 

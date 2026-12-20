@@ -1,3 +1,4 @@
+import { findRunning, matchSession, parseAddress } from './address.ts'
 import { CrosstalkError, EXIT, type Provider, type Session } from './types.ts'
 
 /** The text goes through a Windows command line, which has a limit of about 32,000 characters. */
@@ -9,20 +10,33 @@ export interface Sender {
   title?: string
 }
 
-/** The address of the agent session that runs this process, or undefined for a person or a script. */
-export function findSender(providers: Provider[], env: NodeJS.ProcessEnv): string | undefined {
-  const found = providers.flatMap((provider) => {
+/**
+ * The session that sends, or undefined for a person or a script.
+ * When the environment names sessions, `from` can only select one of them. Without one, it names any running session.
+ */
+export async function findSender(providers: Provider[], env: NodeJS.ProcessEnv, from?: string): Promise<Sender | undefined> {
+  const own = providers.flatMap((provider) => {
     const id = provider.self(env)
     return id ? [`${provider.name}:${id}`] : []
   })
-  if (found.length > 1) {
-    throw new CrosstalkError(`The sender is not clear: ${found.join(' or ')}. Give your own address with --from.`, EXIT.usage)
-  }
   // The id becomes a part of the header and of the answer command, so it must not hold a space, a quote or a line break.
-  if (found[0] && !/^[a-z]+:[\w-]+$/.test(found[0])) {
+  if (!own.every((address) => /^[a-z]+:[\w-]+$/.test(address))) {
     throw new CrosstalkError('The session id in the environment is not valid.', EXIT.usage)
   }
-  return found[0]
+  if (!own.length) return from ? describe(await findRunning(from, providers)) : undefined
+  if (!from && own.length > 1) {
+    throw new CrosstalkError(`The sender is not clear: ${own.join(' or ')}. Give your own address with --from.`, EXIT.usage)
+  }
+
+  const { provider, target } = parseAddress(from || own[0]!, providers)
+  const id = provider.self(env)
+  if (id) {
+    // The id from the environment is correct also when the list is not available. Only the title is lost.
+    const sessions = await provider.list().catch((): Session[] => [])
+    const session = sessions.find((item) => item.id === id) ?? { provider: provider.name, id, state: 'unknown' }
+    if (matchSession([session], target)) return describe(session)
+  }
+  throw new CrosstalkError(`--from must name the session that runs this command: ${own.join(' or ')}.`, EXIT.usage)
 }
 
 /** Makes the title safe for the one-line header: no line break, double quote (also typographic) or invisible control character. */

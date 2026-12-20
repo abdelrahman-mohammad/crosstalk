@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ifPresent } from './files.ts'
 import { readAntigravity } from './reader.ts'
 import { run } from './run.ts'
 import { CrosstalkError, EXIT, type Provider, type Session, type State } from './types.ts'
@@ -28,11 +29,14 @@ function isAlive(pid: number): boolean {
 /** The App leaves old files after a restart, so use the newest one whose process is alive. */
 function findHub(): Hub {
   const folder = join(appData, 'daemon')
-  const files = existsSync(folder) ? readdirSync(folder).filter((file) => /^hub_\d+\.json$/.test(file)) : []
+  const files = (ifPresent(() => readdirSync(folder)) ?? []).filter((file) => /^hub_\d+\.json$/.test(file))
   const hub = files
-    .map((file) => join(folder, file))
-    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
-    .map((file): Hub => JSON.parse(readFileSync(file, 'utf8')))
+    .flatMap((file) => {
+      const path = join(folder, file)
+      return ifPresent(() => ({ time: statSync(path).mtimeMs, text: readFileSync(path, 'utf8') })) ?? []
+    })
+    .sort((a, b) => b.time - a.time)
+    .map(({ text }): Hub => JSON.parse(text))
     .find(({ pid }) => isAlive(pid))
   if (!hub) throw new CrosstalkError('The Antigravity App is not running.', EXIT.unavailable)
   return hub
@@ -99,7 +103,7 @@ export const antigravity: Provider = {
     })
   },
 
-  find: (idStart) => (existsSync(brain) ? readdirSync(brain).filter((id) => id.startsWith(idStart) && transcriptPath(id)) : []),
+  find: (idStart) => (ifPresent(() => readdirSync(brain)) ?? []).filter((id) => id.startsWith(idStart) && transcriptPath(id)),
 
   read(id) {
     const path = transcriptPath(id)

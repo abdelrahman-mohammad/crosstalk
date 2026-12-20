@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { stateFolder } from './config.ts'
+import { ifPresent } from './files.ts'
 import { readClaude } from './reader.ts'
 import { run } from './run.ts'
 import { CrosstalkError, EXIT, type Provider, type Session, type State } from './types.ts'
@@ -15,8 +16,7 @@ const mod = fileURLToPath(new URL('../mod', import.meta.url))
 const RECEIVER_TIMEOUT_MS = 10_000
 
 function projectFolders(): string[] {
-  if (!existsSync(projects)) return []
-  return readdirSync(projects, { withFileTypes: true })
+  return (ifPresent(() => readdirSync(projects, { withFileTypes: true })) ?? [])
     .filter((item) => item.isDirectory())
     .map((item) => join(projects, item.name))
 }
@@ -58,13 +58,13 @@ export const claude: Provider = {
       .filter((row) => row.pid && row.sessionId)
       .map((row): Session => {
         const path = transcriptPath(row.sessionId)
-        const updated = path && statSync(path).mtime.toISOString()
+        const updated = path && ifPresent(() => statSync(path))?.mtime.toISOString()
         return { provider: 'claude', id: row.sessionId, title: row.name, state: stateOf(row), folder: row.cwd, updated }
       })
   },
 
   find(idStart) {
-    const files = projectFolders().flatMap((folder) => readdirSync(folder))
+    const files = projectFolders().flatMap((folder) => ifPresent(() => readdirSync(folder)) ?? [])
     const ids = files.filter((file) => file.endsWith('.jsonl') && file.startsWith(idStart)).map((file) => file.slice(0, -'.jsonl'.length))
     return [...new Set(ids)]
   },

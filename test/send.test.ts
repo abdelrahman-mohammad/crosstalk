@@ -46,15 +46,64 @@ test('read finds an ended session by id and a running one by title', async () =>
   await assert.rejects(findTranscript('claude:missing', providers), /No running claude session/)
 })
 
-test('the sender comes from the environment, and two senders are an error', () => {
-  assert.equal(findSender(providers, {}), undefined)
-  assert.equal(findSender(providers, { B: 'x' }), 'antigravity:x')
-  assert.throws(() => findSender(providers, { A: 'y', B: 'x' }), /--from/)
+test('the sender comes from the environment, and two senders are an error', async () => {
+  assert.equal(await findSender(providers, {}), undefined)
+  assert.equal((await findSender(providers, { B: 'x' }))?.address, 'antigravity:x')
+  assert.deepEqual(await findSender(providers, { A: 'aaaaaa11' }), { address: 'claude:aaaaaa11', title: 'Build' })
+  await assert.rejects(findSender(providers, { A: 'y', B: 'x' }), /--from/)
 })
 
-test('an id from the environment cannot put text into the header', () => {
-  for (const id of ['0a1b2c3d-0000-4000-8000-00000000abcd', 'thread_01AB']) assert.equal(findSender(providers, { A: id }), `claude:${id}`)
-  for (const bad of ['x "ok"; echo 1 #', 'x\ny', 'x\n', '$(x)', ' ']) assert.throws(() => findSender(providers, { A: bad }), /not valid/)
+const notOwn = { exitCode: 2, message: /^--from must name the session that runs this command: / }
+
+test('--from cannot name another session than the one in the environment', async () => {
+  const env = { A: 'aaaaaa11' }
+  for (const own of ['claude:aaaaaa11', 'claude:build', 'claude:aaaaaa1']) {
+    assert.deepEqual(await findSender(providers, env, own), { address: 'claude:aaaaaa11', title: 'Build' })
+  }
+  for (const other of ['claude:bbbbbb33', 'claude:Docs', 'claude:bbbbbb', 'claude:missing', 'antigravity:aaaaaa11']) {
+    await assert.rejects(findSender(providers, env, other), notOwn)
+  }
+  await assert.rejects(findSender(providers, env, 'Build'), /is not an address/)
+})
+
+test('--from selects one of two sessions in the environment and no other', async () => {
+  const env = { A: 'aaaaaa11', B: 'cccccc44' }
+  assert.equal((await findSender(providers, env, 'claude:aaaaaa11'))?.address, 'claude:aaaaaa11')
+  assert.equal((await findSender(providers, env, 'antigravity:cccccc44'))?.address, 'antigravity:cccccc44')
+  await assert.rejects(findSender(providers, env, 'claude:bbbbbb33'), { ...notOwn, message: /claude:aaaaaa11 or antigravity:cccccc44/ })
+})
+
+test('--from names any running session when the environment names none', async () => {
+  assert.deepEqual(await findSender(providers, {}, 'claude:bbbbbb'), { address: 'claude:bbbbbb33', title: 'docs' })
+  await assert.rejects(findSender(providers, {}, 'claude:missing'), /No running claude session/)
+})
+
+test('the id in the environment is sufficient when the list of sessions is not available', async () => {
+  const list = async () => {
+    throw new Error('no list')
+  }
+  const offline = providers.map((provider) => ({ ...provider, list }))
+  const env = { A: 'aaaaaa11' }
+  for (const from of [undefined, 'claude:aaaaaa11', 'claude:aaaaaa']) {
+    assert.equal((await findSender(offline, env, from))?.address, 'claude:aaaaaa11')
+  }
+  await assert.rejects(findSender(offline, env, 'claude:bbbbbb33'), notOwn)
+  await assert.rejects(findSender(offline, {}, 'claude:aaaaaa11'), /no list/)
+})
+
+test('an id in the environment that is not in the list never becomes another session', async () => {
+  for (const id of ['Build', 'bbbbbb']) assert.equal((await findSender(providers, { A: id }))?.address, `claude:${id}`)
+})
+
+test('an id from the environment cannot put text into the header', async () => {
+  for (const id of ['0a1b2c3d-0000-4000-8000-00000000abcd', 'thread_01AB']) {
+    assert.equal((await findSender(providers, { A: id }))?.address, `claude:${id}`)
+  }
+  for (const bad of ['x "ok"; echo 1 #', 'x\ny', 'x\n', '$(x)', ' ']) {
+    await assert.rejects(findSender(providers, { A: bad }), /not valid/)
+    await assert.rejects(findSender(providers, { A: bad }, `claude:${bad}`), /not valid|not an address/)
+    await assert.rejects(findSender(providers, { A: bad, B: 'x' }, 'claude:Build'), /not valid/)
+  }
 })
 
 test('a title cannot end its quotes or hide characters in the header', () => {
@@ -88,6 +137,18 @@ test('a message text cannot become an option', async () => {
     assert.equal(code, 2)
     assert.match(stderr, /one text in quotes/)
   }
+})
+
+test('send refuses a sender that the environment does not name', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'crosstalk-'))
+  after(() => rmSync(folder, { recursive: true }))
+  const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+  // With an empty Codex folder there is no session, so no agent program starts.
+  const { CLAUDE_CODE_SESSION_ID, ANTIGRAVITY_CONVERSATION_ID, CODEX_THREAD_ID, ...rest } = process.env
+  const env = { ...rest, CODEX_HOME: folder, CODEX_SESSION_ID: 'own-thread' }
+  const { code, stderr } = await run(process.execPath, [cli, 'send', 'codex:nobody', 'hello', '--from', 'claude:other'], env)
+  assert.equal(code, 2)
+  assert.match(stderr, /--from must name the session that runs this command: codex:own-thread\./)
 })
 
 test('the loop limit counts both directions and ends with time', () => {
