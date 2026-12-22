@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
 import { findTranscript, matchSession, parseAddress } from '../src/address.ts'
 import { authorFor } from '../src/config.ts'
 import { LoopLimit, MAX_MESSAGES, WINDOW_MS } from '../src/limit.ts'
@@ -151,19 +152,69 @@ test('send refuses a sender that the environment does not name', async () => {
   assert.match(stderr, /--from must name the session that runs this command: codex:own-thread\./)
 })
 
-test('the loop limit counts both directions and ends with time', () => {
+const loopLimit = (): LoopLimit => {
   const folder = mkdtempSync(join(tmpdir(), 'crosstalk-'))
   after(() => rmSync(folder, { recursive: true }))
-  const limit = new LoopLimit(folder)
-  const now = 1_000_000_000
-  for (let i = 0; i < MAX_MESSAGES; i++) {
-    limit.check('a', 'b', now)
-    if (i % 2) limit.record('a', 'b', now)
-    else limit.record('b', 'a', now)
+  return new LoopLimit(folder)
+}
+const deliver = async () => ({ delivered: true })
+const now = 1_000_000_000
+
+test('the loop limit counts both directions and ends with time', async () => {
+  const limit = loopLimit()
+  for (let i = 0; i < MAX_MESSAGES; i++) await (i % 2 ? limit.deliver('a', 'b', deliver, now) : limit.deliver('b', 'a', deliver, now))
+  await assert.rejects(limit.deliver('a', 'b', deliver, now), /Not sent/)
+  await limit.deliver('a', 'c', deliver, now)
+  await limit.deliver('a', 'b', deliver, now + WINDOW_MS)
+})
+
+test('of 50 messages that start before the first one is delivered, 20 are sent', async () => {
+  const limit = loopLimit()
+  let sent = 0
+  const slow = async () => {
+    sent++
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return { delivered: true }
   }
-  assert.throws(() => limit.check('a', 'b', now), /Not sent/)
-  limit.check('a', 'c', now)
-  limit.check('a', 'b', now + WINDOW_MS)
+  const results = await Promise.allSettled(Array.from({ length: 50 }, () => limit.deliver('a', 'b', slow, now)))
+  assert.equal(sent, MAX_MESSAGES)
+  assert.equal(results.filter(({ status }) => status === 'fulfilled').length, MAX_MESSAGES)
+})
+
+test('parallel writers of one limit file send 20 messages together', async () => {
+  const { folder } = loopLimit()
+  const start = new Int32Array(new SharedArrayBuffer(4))
+  const code = `
+    const { parentPort, workerData } = require('node:worker_threads')
+    import(workerData.module).then(async ({ LoopLimit }) => {
+      const limit = new LoopLimit(workerData.folder)
+      let sent = 0
+      parentPort.postMessage('ready')
+      Atomics.wait(workerData.start, 0, 0)
+      for (let i = 0; i < 10; i++) await limit.deliver('a', 'b', async () => (sent++, { delivered: true })).catch(() => {})
+      parentPort.postMessage(sent)
+    })`
+  const workerData = { module: new URL('../src/limit.ts', import.meta.url).href, folder, start }
+  const workers = Array.from({ length: 5 }, () => new Worker(code, { eval: true, workerData }))
+  const next = () => Promise.all(workers.map((worker) => new Promise<unknown>((resolve, reject) => worker.once('message', resolve).once('error', reject))))
+  await next()
+  const counts = next()
+  Atomics.store(start, 0, 1)
+  Atomics.notify(start, 0)
+  assert.equal(((await counts) as number[]).reduce((sum, count) => sum + count, 0), MAX_MESSAGES)
+})
+
+test('a message that was not delivered does not use up the limit', async () => {
+  const limit = loopLimit()
+  const broken = async () => {
+    throw new Error('broken')
+  }
+  for (let i = 0; i < MAX_MESSAGES; i++) {
+    assert.deepEqual(await limit.deliver('a', 'b', async () => ({ delivered: false, reason: 'busy' }), now), { delivered: false, reason: 'busy' })
+    await assert.rejects(limit.deliver('a', 'b', broken, now), /broken/)
+  }
+  for (let i = 0; i < MAX_MESSAGES; i++) await limit.deliver('a', 'b', deliver, now)
+  await assert.rejects(limit.deliver('a', 'b', deliver, now), /Not sent/)
 })
 
 test('the flag decides who the message is from, then the setting, and the default is agent', () => {

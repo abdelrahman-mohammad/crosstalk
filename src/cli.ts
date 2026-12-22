@@ -108,14 +108,12 @@ async function send(address: string, words: string[], options: { file?: string; 
   if (from === to) throw new CrosstalkError('A session cannot send a message to itself.', EXIT.usage)
   const author = authorFor(session.provider, options.as)
 
-  const limit = new LoopLimit(stateFolder)
-  limit.check(from, to)
   const senderName = sender?.title ? `${from.split(':')[0]}: ${sender.title}` : from
   const { provider } = parseAddress(to, providers)
-  const { delivered, reason, warning } =
-    author === 'user' ? await provider.sendAsUser(session.id, text) : await provider.send(session.id, compose(sender, text), senderName)
+  const { delivered, reason, warning } = await new LoopLimit(stateFolder).deliver(from, to, () =>
+    author === 'user' ? provider.sendAsUser(session.id, text) : provider.send(session.id, compose(sender, text), senderName),
+  )
   if (!delivered) throw new CrosstalkError(`Not delivered to ${to}: ${reason}`, EXIT.notDelivered)
-  limit.record(from, to)
   if (warning) warn(warning)
   console.log(`Delivered to ${to} "${session.title ?? ''}" (${session.state})${author === 'user' ? ', as its user' : ''}.`)
 }

@@ -1,14 +1,22 @@
-import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CrosstalkError, EXIT } from './types.ts'
+import { CrosstalkError, EXIT, type Delivery } from './types.ts'
 
 /** The most messages between two sessions, both directions together, in `WINDOW_MS`. */
 export const MAX_MESSAGES = 20
 /** The time that the limit looks back. */
 export const WINDOW_MS = 10 * 60_000
 
-/** Stops two agents that answer each other without an end. Each pair has one small file that holds only times. */
+const UNDO = 'undo'
+
+/**
+ * Stops two agents that answer each other without an end.
+ *
+ * Each pair has one small file. A message adds the line `<time> <id>` before its delivery, and the line `undo <id>` when it
+ * was not delivered. The order of the lines decides which messages are in the limit, so commands that run at the same time
+ * agree on it. Nothing removes lines, because that could remove the line of another command that just started.
+ */
 export class LoopLimit {
   folder: string
   constructor(folder: string) {
@@ -20,31 +28,45 @@ export class LoopLimit {
     return join(this.folder, `${createHash('sha256').update(pair).digest('hex').slice(0, 32)}.log`)
   }
 
-  private recent(file: string, now: number): number[] {
+  /** The ids of the messages that count, oldest first. A line from an older version has only a time. */
+  private counted(file: string, now: number): (string | undefined)[] {
+    let text: string
     try {
-      return readFileSync(file, 'utf8')
-        .split('\n')
-        .map(Number)
-        .filter((time) => time > now - WINDOW_MS)
-    } catch {
-      return []
+      text = readFileSync(file, 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
     }
+    const lines = text.split('\n').map((line) => line.split(' '))
+    const undone = new Set(lines.filter(([first]) => first === UNDO).map(([, id]) => id))
+    return lines.filter(([time, id]) => Number(time) > now - WINDOW_MS && !(id && undone.has(id))).map(([, id]) => id)
   }
 
-  check(a: string, b: string, now = Date.now()): void {
-    if (this.recent(this.file(a, b), now).length >= MAX_MESSAGES) {
-      const minutes = WINDOW_MS / 60_000
-      throw new CrosstalkError(
-        `Not sent: ${MAX_MESSAGES} messages went between these two sessions in the last ${minutes} minutes. Stop, and tell your user.`,
-        EXIT.notDelivered,
-      )
-    }
-  }
-
-  record(a: string, b: string, now = Date.now()): void {
+  /** Counts the message, then runs `send`. The message does not count when `send` does not deliver it. */
+  async deliver(a: string, b: string, send: () => Promise<Delivery>, now = Date.now()): Promise<Delivery> {
     const file = this.file(a, b)
+    // A full limit adds no line, so an agent that tries again and again does not make the file grow.
+    if (this.counted(file, now).length >= MAX_MESSAGES) throw refused()
+    const id = randomUUID()
     mkdirSync(this.folder, { recursive: true })
-    if (this.recent(file, now).length) appendFileSync(file, `${now}\n`)
-    else writeFileSync(file, `${now}\n`)
+    appendFileSync(file, `${now} ${id}\n`)
+    let isDelivered = false
+    try {
+      const place = this.counted(file, now).indexOf(id)
+      if (place < 0 || place >= MAX_MESSAGES) throw refused()
+      const delivery = await send()
+      isDelivered = delivery.delivered
+      return delivery
+    } finally {
+      if (!isDelivered) appendFileSync(file, `${UNDO} ${id}\n`)
+    }
   }
+}
+
+function refused(): CrosstalkError {
+  const minutes = WINDOW_MS / 60_000
+  return new CrosstalkError(
+    `Not sent: ${MAX_MESSAGES} messages went between these two sessions in the last ${minutes} minutes. Stop, and tell your user.`,
+    EXIT.notDelivered,
+  )
 }
