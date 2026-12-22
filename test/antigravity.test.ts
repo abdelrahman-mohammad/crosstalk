@@ -79,14 +79,14 @@ after(() => fs.rmSync(home, { recursive: true }))
 type Conversations = Record<string, 'RUNNING' | 'IDLE'>
 
 /** A local server of the App or of the CLI, with its file. It records the conversations that get a message as the user. */
-async function serve(folder: string, pid: number, conversations: Conversations | 'fails') {
+async function serve(folder: string, pid: number, conversations: Conversations | 'fails', title = (id: string) => `Title ${id[7]}`) {
   const asUser: string[] = []
   const server = createServer(async (request, response) => {
     let body = ''
     for await (const part of request) body += part
     if (conversations === 'fails') return response.writeHead(500).end()
     if (request.url!.endsWith('/SendUserCascadeMessage')) asUser.push(JSON.parse(body).cascadeId)
-    const rows = Object.entries(conversations).map(([id, state]) => ({ id, annotations: { title: `Title ${id[7]}` }, state: { runState: `RUN_STATE_${state}` } }))
+    const rows = Object.entries(conversations).map(([id, state]) => ({ id, annotations: { title: title(id) }, state: { runState: `RUN_STATE_${state}` } }))
     response.end(JSON.stringify({ conversations: rows }))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -151,11 +151,27 @@ test('with two servers, each message goes only to the one whose process has the 
   assert.deepEqual([one.asUser, two.asUser], [[], [blue]])
 })
 
-test('a conversation that two servers have open gets no message', async () => {
-  for (const pid of [first, second]) await serve(cli, pid, { [red]: 'IDLE' })
-  conversation(red, [first, second])
-  assert.deepEqual(await listed(), [])
-  await assert.rejects(running(red), { exitCode: EXIT.notDelivered, message: /more than one process/ })
+test('a conversation that two processes have open gets no message, also when only one of them has a server', async () => {
+  await serve(cli, first, { [red]: 'IDLE' })
+  for (const other of [second, DEAD]) {
+    if (other === second) await serve(cli, second, { [red]: 'IDLE' })
+    conversation(red, [first, other])
+    assert.deepEqual(await listed(), [])
+    await assert.rejects(running(red), { exitCode: EXIT.notDelivered, message: /More than one process/ })
+    assert.equal((await antigravity.send(red, 'hello', '')).delivered, false)
+  }
+  assert.equal(sent.length, 0)
+})
+
+test('a conversation that two processes have open is a problem of the list, so a title that also names another session is not clear', async () => {
+  await serve(cli, first, { [red]: 'IDLE', [blue]: 'IDLE' }, () => 'Same title')
+  conversation(red, [first, DEAD])
+  conversation(blue, [first])
+  const problems: string[] = []
+  assert.deepEqual((await antigravity.list((problem) => problems.push(problem))).map(({ id }) => id), [blue])
+  assert.match(problems.join(), new RegExp(`${red}.*More than one process`))
+  await assert.rejects(running('Same title'), { exitCode: EXIT.unavailable, message: /is not clear.*More than one process/ })
+  assert.equal((await running(blue)).id, blue)
 })
 
 test('one command looks for the owners one time', async () => {
@@ -283,6 +299,17 @@ async function listen(answer: RequestListener): Promise<number> {
   return (server.address() as AddressInfo).port
 }
 
+/** Runs the real command in its own process, because the exit code of a promise that never settles shows only there. */
+async function command(args: string[], env: NodeJS.ProcessEnv) {
+  const cliFile = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+  const child = childProcess.spawn(process.execPath, [cliFile, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let [stdout, stderr] = ['', '']
+  child.stdout.on('data', (part) => (stdout += part))
+  child.stderr.on('data', (part) => (stderr += part))
+  const [code] = await once(child, 'close')
+  return { code, stdout, stderr }
+}
+
 test('a call to the local server does not go to a proxy', async () => {
   await serve(app, first, { [red]: 'IDLE' })
   let proxied = 0
@@ -293,13 +320,23 @@ test('a call to the local server does not go to a proxy', async () => {
   const { NO_PROXY, no_proxy, ...rest } = process.env
   // Node reads these variables only when it starts.
   const env = { ...rest, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy, http_proxy: proxy }
-  const cliFile = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
-  const child = childProcess.spawn(process.execPath, [cliFile, 'list', '--provider', 'antigravity'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
-  let output = ''
-  child.stdout.on('data', (part) => (output += part))
-  await once(child, 'close')
+  const { stdout } = await command(['list', '--provider', 'antigravity'], env)
   assert.equal(proxied, 0)
-  assert.match(output, new RegExp(red))
+  assert.match(stdout, new RegExp(red))
+})
+
+test('a server that closes the connection without an answer gives an error and exit code 4', async () => {
+  for (const method of ['ListConversations', 'SendUserCascadeMessage']) {
+    const port = await listen((request, response) => {
+      if (request.url!.endsWith(method)) response.writeHead(101, { connection: 'Upgrade', upgrade: 'other' }).end()
+      else response.end(JSON.stringify({ conversations: [{ id: red }] }))
+    })
+    fs.rmSync(join(app, 'daemon'), { recursive: true, force: true })
+    serverFile(app, first, port)
+    const { code, stdout, stderr } = await command(['send', `antigravity:${red}`, 'hello', '--as', 'user'], process.env)
+    assert.equal(code, EXIT.unavailable, `${method}: ${stdout}${stderr}`)
+    assert.match(stderr, new RegExp(`did not answer ${method}: The connection closed without an answer`))
+  }
 })
 
 const call = (port: number, token = TOKEN) => callServer({ program: appInfo, pid: first, port, token }, 'ListConversations', {})
