@@ -18,7 +18,7 @@ Not in scope: to start or own sessions, to relay between machines, a user interf
 - `send` finds only running sessions. `read` also finds ended ones, by id.
 - The start of an id needs 6 characters or more. If more than one session agrees, the command lists them and stops.
 - "Delivered" means that the message is in the queue of the receiver, not that the agent read it.
-- A file or folder that disappears during a search counts as not there. Any other error while crosstalk reads a folder, also through a link, stops the search of that provider. A transcript without permission is found, and crosstalk shows the error when it reads it.
+- A file or folder that disappears during a search counts as not there. Windows can give `EPERM` for a folder that is being removed, and "not found" 10 ms later at most (tested), so the search tries again for about 100 ms. Any other error, or an error that stays, while crosstalk reads a folder, also through a link, stops the search of that provider. A transcript without permission is found, and crosstalk shows the error when it reads it.
 - There is no blocking wait. A reply is a new message in the other direction.
 
 ## Messages

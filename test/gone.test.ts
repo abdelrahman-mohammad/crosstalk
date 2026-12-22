@@ -59,6 +59,19 @@ function fail(code: string, name: 'readdirSync' | 'statSync', path: string) {
   syncBuiltinESMExports()
 }
 
+/** Makes the folder fail as on Windows while another program removes it: some reads give EPERM, then it is not there. */
+function removing(path: string) {
+  const original = fs.readdirSync as (...args: any[]) => any
+  let reads = 0
+  mock.method(fs, 'readdirSync', (...args: any[]) => {
+    if (args[0] !== path) return original(...args)
+    if (++reads < 3) throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+    fs.rmSync(path, { recursive: true, force: true })
+    return original(...args)
+  })
+  syncBuiltinESMExports()
+}
+
 /** Gives these sessions as the answer of `claude agents --json`. */
 function runningClaude(...ids: string[]) {
   process.env.PATH = dirname(write(home, 'bin', 'claude.exe'))
@@ -74,6 +87,13 @@ test('a Claude project folder that disappears does not stop the search', () => {
   write(projects, 'a-gone', 'session-1.jsonl')
   write(projects, 'b-kept', 'session-2.jsonl')
   afterFirst('readdirSync', projects, remove(join(projects, 'a-gone')))
+  assert.deepEqual(claude.find('session'), ['session-2'])
+})
+
+test('a Claude project folder that is being removed does not stop the search', () => {
+  write(projects, 'a-gone', 'session-1.jsonl')
+  write(projects, 'b-kept', 'session-2.jsonl')
+  removing(join(projects, 'a-gone'))
   assert.deepEqual(claude.find('session'), ['session-2'])
 })
 
@@ -105,11 +125,28 @@ test('a Codex folder that disappears does not stop the search', () => {
   assert.deepEqual(codex.find('01a0'), [thread(2)])
 })
 
+test('a Codex folder that is being removed does not stop the search', () => {
+  write(sessions, '2026', '01', rollout(1))
+  write(sessions, '2026', '02', rollout(2))
+  removing(join(sessions, '2026', '01'))
+  assert.deepEqual(codex.find('01a0'), [thread(2)])
+})
+
+test('the Codex search reads a folder that has no real path', () => {
+  write(sessions, '2026', '02', rollout(2))
+  const original = fs.realpathSync.native as (...args: any[]) => any
+  mock.method(fs.realpathSync, 'native', (...args: any[]) => {
+    if (args[0] === join(sessions, '2026')) throw Object.assign(new Error('EBADF'), { code: 'EBADF' })
+    return original(...args)
+  })
+  assert.ok(codex.find('01a0').includes(thread(2)))
+})
+
 /** Makes links in the sessions folder for one test. Only the links are removed after it, not their targets. Junctions need no admin rights. */
 function link(t: TestContext, links: Record<string, string>) {
   for (const [name, target] of Object.entries(links)) {
     fs.symlinkSync(target, join(sessions, name), 'junction')
-    t.after(() => fs.unlinkSync(join(sessions, name)))
+    t.after(() => fs.rmSync(join(sessions, name), { force: true }))
   }
 }
 
@@ -120,6 +157,18 @@ test('the Codex search reads a linked folder and shows a missing permission', (t
   assert.deepEqual(codex.find('01a0'), [thread(2), thread(3)])
   fail('EPERM', 'readdirSync', join(sessions, '2026'))
   assert.throws(() => codex.find('01a0'), { code: 'EPERM' })
+})
+
+test('a link that disappears before it is read does not hide its target', (t) => {
+  write(home, 'other', rollout(3))
+  link(t, { a: join(home, 'other'), b: join(home, 'other') })
+  const original = fs.realpathSync.native as (...args: any[]) => any
+  mock.method(fs.realpathSync, 'native', (...args: any[]) => {
+    const real = original(...args)
+    if (args[0] === join(sessions, 'a')) fs.unlinkSync(join(sessions, 'a'))
+    return real
+  })
+  assert.ok(codex.find('01a0').includes(thread(3)))
 })
 
 const other = join(home, 'other')
@@ -143,6 +192,15 @@ for (const [name, links] of Object.entries(linkCases)) {
     assert.deepEqual(rollouts().map((item) => item.thread), [thread(2), thread(3), thread(4)])
   })
 }
+
+test('the Codex search ends with links to their parent folder on a drive without native real paths', (t) => {
+  write(sessions, '2026', '02', rollout(2))
+  link(t, { a: sessions, b: sessions })
+  mock.method(fs.realpathSync, 'native', () => {
+    throw Object.assign(new Error('EISDIR'), { code: 'EISDIR' })
+  })
+  assert.equal(rollouts().filter((item) => item.thread === thread(2)).length, 1)
+})
 
 test('an Antigravity hub file that disappears does not stop the search for the App', async () => {
   const server = createServer((_, response) => response.end('{"conversations":[{"id":"one"}]}'))
