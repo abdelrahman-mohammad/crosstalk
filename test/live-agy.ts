@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { run } from '../src/run.ts'
 import { asUser, cli, crosstalk, special, task, until, waitForEntry } from './live-tools.ts'
 
@@ -19,7 +20,6 @@ assert.ok(agy.folder.startsWith(home), 'The test must not use the usual home fol
 const program = agy.agentapi()
 assert.ok(program, 'The Antigravity CLI is not installed.')
 const work = join(home, 'work')
-const script = cli.replaceAll('\\', '/')
 const model = ['--model', 'gemini-helium-low']
 const windows: number[] = []
 let headless: ChildProcess | undefined
@@ -105,9 +105,17 @@ try {
   // Without this folder, PowerShell writes its cache into the current folder.
   mkdirSync(join(home, 'AppData', 'Local'), { recursive: true })
   writeFileSync(join(agy.folder, 'cache', 'onboarding.json'), JSON.stringify({ consumerOnboardingComplete: true, enterpriseOnboardingComplete: true, onboardingComplete: true }))
-  // The form of the rule in the README: on Windows it must match the full line, and it must not allow a second command.
-  const allow = [`command(regex:node ${script.replaceAll('.', '\\.')} send( [^;&|<>$\`(){}@\\r\\n]*)?)`, 'command(regex:node wait\\.js \\w+)']
-  writeFileSync(join(agy.folder, 'settings.json'), JSON.stringify({ trustedWorkspaces: [work], permissions: { allow } }))
+  // The agents must find this copy of the command, so that they use the same line as after `npm link`.
+  mkdirSync(join(home, 'bin'))
+  writeFileSync(join(home, 'bin', 'crosstalk.cmd'), `@node "${cli}" %*\r\n`)
+  process.env.PATH = join(home, 'bin') + delimiter + process.env.PATH
+  const rule = /"command\(regex:crosstalk.*"/.exec(readFileSync(new URL('../README.md', import.meta.url), 'utf8'))
+  assert.ok(rule, 'The README has no allow rule for the CLI.')
+  const allow = [JSON.parse(rule[0]), 'command(regex:node wait\\.js \\w+)']
+  // In its default mode "auto", agy decides by itself about a command, so a test of the allow rule would always pass.
+  const asking = { agentMode: '', toolPermission: 'request-review' }
+  writeFileSync(join(agy.folder, 'settings.json'), JSON.stringify({ ...asking, trustedWorkspaces: [work], permissions: { allow } }))
+  writeFileSync(join(work, 'mark.js'), "require('fs').writeFileSync(require('path').join(__dirname, '..', 'mark'), '')")
   writeFileSync(join(work, 'wait.js'), "const { existsSync } = require('fs'); setInterval(() => existsSync(process.argv[2]) && process.exit(), 200); setTimeout(() => process.exit(), 240000)")
 
   // On a busy computer this command gives up and ends its server, so it can need more than one attempt.
@@ -180,7 +188,7 @@ try {
   // The agent itself runs the command, so this also checks the environment that agy gives to its shell.
   for (const [to, from, name] of [[shared, own, 'SHARED'], [own, shared, 'OWN']] as const) {
     await idle(from)
-    const command = `node ${script} send antigravity:${to} "Reply: CHARLIE${name}"`
+    const command = `crosstalk send antigravity:${to} "Reply: CHARLIE${name}"`
     await send(from, `Run this command in the terminal, one time: ${command}`, undefined, '--as', 'user')
     const asked = await waitForEntry(antigravity, to, 'peer', `CHARLIE${name}`)
     const sender = /^\[crosstalk\] From antigravity:([\w-]+)/.exec(asked.text!)?.[1]
@@ -190,6 +198,19 @@ try {
     await waitForEntry(antigravity, from, 'assistant', `DELTA${name}`)
   }
   console.log('ok  an agent of each session sends a message by itself and gets the reply')
+
+  // Each agent waits for an answer after this, so it must be the last task of both sessions.
+  for (const [id, line] of [[own, 'crosstalk list; node mark.js'], [shared, 'node mark.js; crosstalk list']] as const) {
+    await idle(id)
+    const before = transcript(id).length
+    await send(id, `Run this exact line in the terminal, one time and as one command: ${line}`, undefined, '--as', 'user')
+    const added = () => transcript(id).slice(before)
+    await until('the agent starts the line', async () => added().includes('"name":"run_command"'))
+    await sleep(20_000)
+    assert.ok(!existsSync(join(home, 'mark')) && !added().includes('Command output:'), `The rule also allowed a second command:\n${added()}`)
+    assert.ok((await list()).some((session) => session.id === id && session.state === 'busy'), 'The agent does not wait for an answer.')
+  }
+  console.log('ok  the allow rule of the README lets an agent run crosstalk, but not a line with a second command')
 
   await stop(ownWindow, 'conhost.exe')
   await until('the closed session leaves the list', async () => !(await list()).some(({ id }) => id === own))

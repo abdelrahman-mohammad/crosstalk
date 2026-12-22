@@ -43,7 +43,7 @@ npm link
 Then set up each agent that you use:
 
 - **Claude Code:** link `skills/crosstalk` into `~/.claude/skills`. If sessions hold messages for approval, set `crossSessionInbound` to `accept` in the user settings.
-- **Antigravity App and CLI:** add the `skills` folder to `~/.gemini/config/skills.json`. Unless you use the Turbo preset, add the allow rule `command(crosstalk)` in the App. The CLI needs a rule for the full command line, in `permissions.allow` of `~/.gemini/antigravity-cli/settings.json`. This one refuses the characters that can start a second command:
+- **Antigravity App and CLI:** add the `skills` folder to `~/.gemini/config/skills.json`. Then add an allow rule: for the App in Settings > Permissions, unless you use the Turbo preset, and for the CLI in `permissions.allow` of `~/.gemini/antigravity-cli/settings.json`. On Windows both compare a rule with the full command line, so `command(crosstalk)` is not sufficient. This rule refuses the characters that can start a second command. It is written as JSON, so in the App enter it without the outer quotes and with `\r\n` in place of `\\r\\n`:
 
   ```json
   "command(regex:crosstalk( [^;&|<>$`(){}@\\r\\n]*)?)"
