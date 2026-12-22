@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, afterEach, mock, test, type TestContext } from 'node:test'
 
 // Other programs remove folders and files while crosstalk searches. These tests do it between two steps of a search.
@@ -61,6 +61,7 @@ function fail(code: string, name: 'readdirSync' | 'statSync', path: string) {
 
 /** Gives these sessions as the answer of `claude agents --json`. */
 function runningClaude(...ids: string[]) {
+  process.env.PATH = dirname(write(home, 'bin', 'claude.exe'))
   const rows = ids.map((sessionId) => ({ sessionId, pid: 1, name: sessionId }))
   mock.method(childProcess, 'execFile', (...args: any[]) => {
     args.at(-1)(null, JSON.stringify(rows), '')

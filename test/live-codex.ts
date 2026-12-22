@@ -4,8 +4,7 @@ import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import { claude } from '../src/claude.ts'
 import { codex, startCodex } from '../src/codex.ts'
-import { run } from '../src/run.ts'
-import { asUser, cli, crosstalk, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
+import { asUser, cli, crosstalk, runClaude, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
 
 const command = `node ${cli.replaceAll('\\', '/')} send`
 // This server has the thread open, as the Codex App does. It approves only the command of this test.
@@ -76,7 +75,7 @@ try {
   server.stop()
   claudeId ??= (await claude.list()).find(({ title }) => title === tag)?.id
   if (claudeId) {
-    await run('claude', ['stop', claudeId.slice(0, 8)])
-    await run('claude', ['rm', claudeId.slice(0, 8)])
+    await runClaude('stop', claudeId.slice(0, 8))
+    await runClaude('rm', claudeId.slice(0, 8))
   }
 }

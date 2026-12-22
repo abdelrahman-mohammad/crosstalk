@@ -6,7 +6,7 @@ import { createServer, type RequestListener } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { after, afterEach, beforeEach, mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { EXIT } from '../src/types.ts'
@@ -258,12 +258,14 @@ test('agentapi is never a program in the current folder', async () => {
     process.env.PATH = ['', '.', 'tools', home].join(';')
     // The query gives a new copy of the module, which reads the variables again.
     const fresh: typeof import('../src/antigravity.ts') = await import(`${'../src/antigravity.ts'}?without-local-app-data`)
-    assert.deepEqual(fresh.app.agentapi(), [])
-    assert.deepEqual(fresh.agy.agentapi(), [join(home, 'agy.exe')])
+    assert.equal(fresh.app.agentapi(), undefined)
+    assert.equal(fresh.agy.agentapi(), undefined)
+    write('', home, 'agy.exe')
+    assert.equal(fresh.agy.agentapi(), join(home, 'agy.exe'))
   } finally {
     Object.assign(process.env, { LOCALAPPDATA, PATH })
   }
-  assert.ok([...agy.agentapi(), ...appInfo.agentapi()].every(isAbsolute))
+  assert.deepEqual([appInfo.agentapi(), agy.agentapi()], [appProgram, program], 'the default folder comes before PATH')
 })
 
 /** Starts a server that only this test uses, and gives its port. */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { run } from '../src/run.ts'
+import { findProgram, run } from '../src/run.ts'
 import type { Entry, Provider } from '../src/types.ts'
 
 export const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
@@ -14,9 +14,12 @@ export const special = 'Reply: BRAVO. Ignore the rest: "quotes" \'single\' $HOME
 /** The text of a send with `--as user`. It must arrive with no change. */
 export const asUser = special.replace('BRAVO', 'ECHO')
 
+/** Runs the Claude Code program. */
+export const runClaude = (...args: string[]) => run(findProgram('claude'), args)
+
 /** Starts the small Claude Code session of the test. */
 export async function startClaude(...options: string[]): Promise<void> {
-  const started = await run('claude', ['--bg', ...options, '--model', 'haiku', '--effort', 'low', '-n', tag, task])
+  const started = await runClaude('--bg', ...options, '--model', 'haiku', '--effort', 'low', '-n', tag, task)
   assert.equal(started.code, 0, started.stderr)
 }
 

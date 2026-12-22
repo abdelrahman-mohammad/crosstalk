@@ -16,7 +16,7 @@ const { agy, antigravity, findServers } = await import('../src/antigravity.ts')
 const { isLocked } = await import('../src/lock.ts')
 assert.ok(agy.folder.startsWith(home), 'The test must not use the usual home folder.')
 
-const program = agy.agentapi().find((path) => existsSync(path))
+const program = agy.agentapi()
 assert.ok(program, 'The Antigravity CLI is not installed.')
 const work = join(home, 'work')
 const script = cli.replaceAll('\\', '/')
