@@ -115,12 +115,13 @@ function isFolder(item: Dirent, path: string): boolean {
 
 /** One spelling for each folder, also through links. Without a real path it is the path itself, and the read of the folder shows the error. */
 function realPath(folder: string): string {
-  try {
-    // Only the native function gives one spelling for a path on Windows.
-    return realpathSync.native(folder)
-  } catch {
-    return folder
+  // Only the native function gives one spelling for a path on Windows. Some drives do not support it, and there the other one still finds a link back.
+  for (const find of [realpathSync.native, realpathSync]) {
+    try {
+      return find(folder)
+    } catch {}
   }
+  return folder
 }
 
 /**

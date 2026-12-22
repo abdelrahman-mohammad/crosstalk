@@ -193,6 +193,15 @@ for (const [name, links] of Object.entries(linkCases)) {
   })
 }
 
+test('the Codex search ends with links to their parent folder on a drive without native real paths', (t) => {
+  write(sessions, '2026', '02', rollout(2))
+  link(t, { a: sessions, b: sessions })
+  mock.method(fs.realpathSync, 'native', () => {
+    throw Object.assign(new Error('EISDIR'), { code: 'EISDIR' })
+  })
+  assert.equal(rollouts().filter((item) => item.thread === thread(2)).length, 1)
+})
+
 test('an Antigravity hub file that disappears does not stop the search for the App', async () => {
   const server = createServer((_, response) => response.end('{"conversations":[{"id":"one"}]}'))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
