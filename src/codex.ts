@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { ifPresent } from './files.ts'
 import { isLocked } from './lock.ts'
 import { codexBase, readCodex } from './reader.ts'
-import { run } from './run.ts'
+import { findProgram, run } from './run.ts'
 import { CrosstalkError, EXIT, type Delivery, type Entry, type Provider, type Session, type State } from './types.ts'
 
 const codexHome = process.env.CODEX_HOME ?? join(homedir(), '.codex')
@@ -21,7 +21,9 @@ export interface CodexServer {
 
 /** Starts a server. `answer` gives the answer to a question of the server, for example for an approval. */
 export async function startCodex(answer?: (method: string, params: any) => object): Promise<CodexServer> {
-  const server = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+  const file = findProgram('codex')
+  if (!file) throw new CrosstalkError('Codex did not start: spawn codex ENOENT', EXIT.unavailable)
+  const server = spawn(file, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
   const waiting = new Map<number, { resolve: (result: any) => void; reject: (error: Error) => void }>()
   let ended: Error | undefined
   const end = (reason: string) => {
@@ -172,7 +174,7 @@ export function stateOf(path: string): State {
 
 /** Codex shows each message of the queue as a user message, with or without the header. */
 async function queue(id: string, text: string): Promise<Delivery> {
-  const { code, stdout, stderr } = await run('codex', ['queue', `--thread=${id}`, `--message=${text}`])
+  const { code, stdout, stderr } = await run(findProgram('codex'), ['queue', `--thread=${id}`, `--message=${text}`])
   return code === 0 ? { delivered: true } : { delivered: false, reason: `"codex queue" failed (${code}). ${(stderr || stdout).trim()}` }
 }
 

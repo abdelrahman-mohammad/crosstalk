@@ -4,8 +4,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { agentapi, antigravity, app, callServer, findServers } from '../src/antigravity.ts'
 import { claude } from '../src/claude.ts'
-import { run } from '../src/run.ts'
-import { asUser, cli, crosstalk, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
+import { asUser, cli, crosstalk, runClaude, special, startClaude, tag, task, until, waitForEntry } from './live-tools.ts'
 
 const [server] = findServers(app)
 assert.ok(server, 'The Antigravity App is not running.')
@@ -67,7 +66,7 @@ try {
 
   const self = await crosstalk(['send', `claude:${claudeId}`, 'x'], { claude: claudeId })
   assert.equal(self.code, 2, self.stdout)
-  await run('claude', ['stop', claudeId.slice(0, 8)])
+  await runClaude('stop', claudeId.slice(0, 8))
   const stopped = await until('the stopped session leaves the list', async () => !(await claude.list()).some(({ id }) => id === claudeId) && true)
   assert.ok(stopped)
   const late = await crosstalk(['send', `claude:${claudeId}`, 'x'], { antigravity: antigravityId })
@@ -76,8 +75,8 @@ try {
 } finally {
   claudeId ??= (await claude.list()).find(({ title }) => title === tag)?.id
   if (claudeId) {
-    await run('claude', ['stop', claudeId.slice(0, 8)])
-    await run('claude', ['rm', claudeId.slice(0, 8)])
+    await runClaude('stop', claudeId.slice(0, 8))
+    await runClaude('rm', claudeId.slice(0, 8))
   }
   if (antigravityId) await callServer(server, 'DeleteConversation', { conversationId: antigravityId })
 }

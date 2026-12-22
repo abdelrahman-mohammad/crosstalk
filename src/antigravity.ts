@@ -1,12 +1,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { Agent, request, type IncomingMessage } from 'node:http'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ifPresent } from './files.ts'
 import { isLocked, lockOwners } from './lock.ts'
 import { readAntigravity } from './reader.ts'
-import { run } from './run.ts'
+import { findProgram, pathFolders, run } from './run.ts'
 import { CrosstalkError, EXIT, type Delivery, type Provider, type Session, type State } from './types.ts'
 
 const gemini = join(homedir(), '.gemini')
@@ -17,23 +17,22 @@ interface Program {
   name: string
   folder: string
   serverFile: RegExp
-  /** The places of the program that contains agentapi. */
-  agentapi(): string[]
+  /** The full path of the program that contains agentapi, or undefined when it is not there. */
+  agentapi(): string | undefined
 }
 
 export const app: Program = {
   name: 'Antigravity App',
   folder: join(gemini, 'antigravity'),
   serverFile: /^hub_\d+\.json$/,
-  agentapi: () => [join(localAppData, 'Programs', 'antigravity', 'resources', 'bin', 'language_server.exe')].filter(isAbsolute),
+  agentapi: () => findProgram('language_server', [join(localAppData, 'Programs', 'antigravity', 'resources', 'bin')]),
 }
 
 export const agy: Program = {
   name: 'Antigravity CLI',
   folder: join(gemini, 'antigravity-cli'),
   serverFile: /^cli_\d+\.json$/,
-  // Windows also looks for a bare name in the current folder, and the program gets the token. So use only full paths.
-  agentapi: () => [join(localAppData, 'agy', 'bin'), ...(process.env.PATH ?? '').split(';')].filter(isAbsolute).map((folder) => join(folder, 'agy.exe')),
+  agentapi: () => findProgram('agy', [join(localAppData, 'agy', 'bin'), ...pathFolders()]),
 }
 
 /** A local server of a running program. The token must not get into a command line, an error or an output. */
@@ -113,7 +112,7 @@ export async function callServer(
 
 /** Runs the agentapi program for this server. A failure is in `error`; it does not throw for a refused command. */
 export async function agentapi({ program, port, token }: Server, args: string[]): Promise<{ response?: any; error?: string }> {
-  const file = program.agentapi().find((path) => existsSync(path))
+  const file = program.agentapi()
   if (!file) throw new CrosstalkError(`The agentapi program of the ${program.name} is not in its default folder.`, EXIT.unavailable)
   const env = { ...process.env, ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${port}`, ANTIGRAVITY_CSRF_TOKEN: token }
   const result = await run(file, ['agentapi', ...args], env)

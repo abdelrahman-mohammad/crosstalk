@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { stateFolder } from './config.ts'
 import { ifPresent } from './files.ts'
 import { readClaude } from './reader.ts'
-import { run } from './run.ts'
+import { findProgram, run } from './run.ts'
 import { CrosstalkError, EXIT, type Provider, type Session, type State } from './types.ts'
 
 const configFolder = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
@@ -50,7 +50,7 @@ export const claude: Provider = {
   self: (env) => env.CLAUDE_CODE_SESSION_ID || undefined,
 
   async list() {
-    const { code, stdout, stderr } = await run('claude', ['agents', '--json'])
+    const { code, stdout, stderr } = await run(findProgram('claude'), ['agents', '--json'])
     if (code !== 0) throw new CrosstalkError(`"claude agents --json" failed (${code}). ${stderr.trim()}`, EXIT.unavailable)
     const rows: any[] = JSON.parse(stdout)
     // A row without a process is a stopped session. It cannot get a message.
@@ -76,7 +76,7 @@ export const claude: Provider = {
   },
 
   async send(id, text, senderName) {
-    const { code, stdout, stderr } = await run('claude', [
+    const { code, stdout, stderr } = await run(findProgram('claude'), [
       ...['-p', `/crosstalk-send ${id} ${text}`],
       ...['-n', senderName],
       ...['--plugin-dir', mod],
