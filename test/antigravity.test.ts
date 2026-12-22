@@ -151,11 +151,16 @@ test('with two servers, each message goes only to the one whose process has the 
   assert.deepEqual([one.asUser, two.asUser], [[], [blue]])
 })
 
-test('a conversation that two servers have open gets no message', async () => {
-  for (const pid of [first, second]) await serve(cli, pid, { [red]: 'IDLE' })
-  conversation(red, [first, second])
-  assert.deepEqual(await listed(), [])
-  await assert.rejects(running(red), { exitCode: EXIT.notDelivered, message: /more than one process/ })
+test('a conversation that two processes have open gets no message, also when only one of them has a server', async () => {
+  await serve(cli, first, { [red]: 'IDLE' })
+  for (const other of [second, DEAD]) {
+    if (other === second) await serve(cli, second, { [red]: 'IDLE' })
+    conversation(red, [first, other])
+    assert.deepEqual(await listed(), [])
+    await assert.rejects(running(red), { exitCode: EXIT.notDelivered, message: /More than one process/ })
+    assert.equal((await antigravity.send(red, 'hello', '')).delivered, false)
+  }
+  assert.equal(sent.length, 0)
 })
 
 test('one command looks for the owners one time', async () => {

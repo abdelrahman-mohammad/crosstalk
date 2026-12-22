@@ -13,7 +13,7 @@ const home = mkdtempSync(join(tmpdir(), 'crosstalk-agy-'))
 Object.assign(process.env, { USERPROFILE: home, HOME: home })
 for (const name of Object.keys(process.env)) if (/^(CLAUDE|CODEX_|ANTIGRAVITY|AI_AGENT)/.test(name)) delete process.env[name]
 const { agy, antigravity, findServers } = await import('../src/antigravity.ts')
-const { isLocked } = await import('../src/lock.ts')
+const { isLocked, lockOwners } = await import('../src/lock.ts')
 assert.ok(agy.folder.startsWith(home), 'The test must not use the usual home folder.')
 
 const program = agy.agentapi()
@@ -59,6 +59,9 @@ const list = () =>
     return []
   })
 const transcript = (id: string) => readFileSync(join(agy.folder, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'), 'utf8')
+/** A send needs exactly one process on the lock file. A virus scanner can add one for a short time, so another count is not the end. */
+const hasOneOwner = (id: string) =>
+  until(`exactly one process has ${id} open`, async () => (await lockOwners([join(agy.folder, 'presence', `${id}.lock`)]))[0]!.length === 1)
 const idle = (id: string) => until(`${id} is idle`, async () => (await list()).find((session) => session.id === id && session.state === 'idle'))
 
 /** Sends with the command and checks that it reports the delivery. Exit code 4 means that nothing was sent, for example because the computer is busy. */
@@ -121,6 +124,7 @@ try {
   for (const id of sessions) {
     await waitForEntry(antigravity, id, 'assistant', 'READY')
     await idle(id)
+    await hasOneOwner(id)
   }
   assert.equal(findServers(agy).length, 2, 'Each session must have another server.')
   console.log('ok  a session with the shared server and one with its own server are in the list')
@@ -162,6 +166,7 @@ try {
       await idle(to)
       await send(to, waitFor(word), undefined, '--as', 'user')
       await until(`${to} runs the command`, async () => transcript(to).includes(`wait.js ${word}`) && (await list()).some(({ id, state }) => id === to && state === 'busy'))
+      await hasOneOwner(to)
       const report = await send(to, `Reply: ${word}`, from, ...options)
       assert.match(report, /\(busy\)/, 'The session was not busy, so the check says nothing.')
       writeFileSync(join(work, word), '')

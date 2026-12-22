@@ -165,6 +165,8 @@ function openInCli(): string[] {
 /** What a search found. `problems` are the parts that failed. */
 interface Search {
   routes: Route[]
+  /** The ids that more than one process has open. */
+  contested: string[]
   problems: string[]
 }
 
@@ -174,13 +176,14 @@ const NOT_RUNNING = 'The Antigravity App and the Antigravity CLI are not running
 async function searchApp(): Promise<Search | undefined> {
   const [server] = findServers(app)
   const routes = server && (await conversations(server))
-  return routes && { routes, problems: [] }
+  return routes && { routes, contested: [], problems: [] }
 }
 
 /**
  * Each CLI window can have its own server, and each server lists and accepts all saved conversations.
  * But a server that does not have the conversation open loads a second copy and writes into the same transcript.
  * So a conversation belongs only to the server whose process holds its lock.
+ * The lookup names each process that has the lock file open, not only the holder, so with two processes the owner is not known.
  */
 async function searchCli(): Promise<Search | undefined> {
   const answers = await Promise.allSettled(
@@ -194,16 +197,17 @@ async function searchCli(): Promise<Search | undefined> {
   }
   const ids = openInCli()
   const owners = ids.length ? await lockOwners(ids.map(lockPath)) : []
+  const contested = ids.filter((_, index) => owners[index]!.length > 1)
   const routes = ids.flatMap((id, index): Route[] => {
     const own = servers.filter(({ server }) => owners[index]!.includes(server.pid))
-    if (own.length !== 1) return []
+    if (own.length !== 1 || contested.includes(id)) return []
     // The state of another process can be old, so one server that says "busy" is sufficient.
     const known = [...own, ...servers].flatMap((item) => item.known!.filter(({ session }) => session.id === id))
     const session: Session = { ...(known[0]?.session ?? { provider: 'antigravity', id, state: 'unknown' }) }
     if (known.some((route) => route.session.state === 'busy')) session.state = 'busy'
     return [{ session, server: own[0]!.server }]
   })
-  return { routes, problems: failed.map(({ reason }) => reason.message) }
+  return { routes, contested, problems: failed.map(({ reason }) => reason.message) }
 }
 
 /** The result is undefined when no server runs. */
@@ -217,6 +221,7 @@ async function search(): Promise<Search | undefined> {
   }
   return {
     routes: found.flatMap(({ routes }) => routes),
+    contested: found.flatMap(({ contested }) => contested),
     problems: [...found.flatMap(({ problems }) => problems), ...failed.map(({ reason }) => reason.message)],
   }
 }
@@ -227,17 +232,20 @@ let current: Promise<Search | undefined> | undefined
 let last: Route[] | undefined
 /** False when the last search failed in some part, so that a missing session says nothing. */
 let isComplete = true
+let contested: string[] = []
 
 function searchOnce(): Promise<Search | undefined> {
   return (current ??= search()
     .then(
       (result) => {
         last = result?.routes
+        contested = result?.contested ?? []
         isComplete = !result?.problems.length
         return result
       },
       (error) => {
         last = undefined
+        contested = []
         isComplete = false
         throw error
       },
@@ -263,7 +271,10 @@ function unreachable(idStart: string): string | undefined {
   const ids = (ifPresent(() => readdirSync(join(agy.folder, 'brain'))) ?? []).filter((id) => id.startsWith(idStart))
   if (ids.length !== 1) return
   if (!isLocked(lockPath(ids[0]!))) return CLOSED
-  if (isComplete) return 'The process that has it open has no local server, as with "agy -p", or more than one process has it open.'
+  if (contested.includes(ids[0]!)) {
+    return 'More than one process has it open, so its owner is not known. A virus scanner or another crosstalk command can cause this for a short time. Try again.'
+  }
+  if (isComplete) return 'The process that has it open has no local server, as with "agy -p".'
 }
 
 function transcriptPath(id: string): string | undefined {
