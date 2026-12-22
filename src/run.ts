@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { lstatSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 
 export interface RunResult {
   /** 0 when the program ended well, its exit code, an error name such as ENOENT, or "timeout". */
@@ -11,6 +11,9 @@ export interface RunResult {
 
 /** The folders of `PATH`, in their order. */
 export const pathFolders = (): string[] => (process.env.PATH ?? '').split(';').map((folder) => folder.replaceAll('"', ''))
+
+/** Whether a folder names its drive or network share. `isAbsolute` also accepts `\tools`, a folder of the current drive. */
+const isFullPath = (folder: string): boolean => /^([a-z]:[\\/]|[\\/]{2})/i.test(folder)
 
 function isProgram(path: string): boolean {
   try {
@@ -27,7 +30,7 @@ function isProgram(path: string): boolean {
  */
 export function findProgram(name: string, folders = pathFolders()): string | undefined {
   return folders
-    .filter(isAbsolute)
+    .filter(isFullPath)
     .map((folder) => join(folder, `${name}.exe`))
     .find(isProgram)
 }

@@ -18,10 +18,14 @@ function folderWith(name: string, ...files: string[]): string {
   return folder
 }
 
-test('a program comes from the first absolute folder of PATH that has it', () => {
+test('a program comes from the first absolute folder of PATH that has it', (t) => {
   const [empty, first, second] = [folderWith('empty'), folderWith('first', 'tool.exe'), folderWith('second', 'tool.exe')]
   fs.mkdirSync(join(empty, 'tool.exe'))
-  process.env.PATH = ['', '.', 'tools', join(home, 'nothing'), empty, `"${first}"`, second].join(';')
+  // The test runs on the drive of the folder, so that a path without a drive leads to it.
+  const cwd = process.cwd()
+  process.chdir(home)
+  t.after(() => process.chdir(cwd))
+  process.env.PATH = ['', '.', 'second', second.slice(2), join(home, 'nothing'), empty, `"${first}"`, second].join(';')
   assert.equal(findProgram('tool'), join(first, 'tool.exe'))
   assert.equal(findProgram('tool', [second]), join(second, 'tool.exe'))
   assert.equal(findProgram('other'), undefined)
