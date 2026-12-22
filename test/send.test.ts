@@ -228,6 +228,16 @@ test('the reason of a failed delivery stays when the counter file cannot be writ
   assert.deepEqual(delivery, { delivered: false, reason: 'busy' })
 })
 
+test('a message is not sent, and the reason is clear, when the counter file cannot be used', async () => {
+  const limit = loopLimit()
+  limit.folder = join(limit.folder, 'file')
+  writeFileSync(limit.folder, '')
+  let sent = 0
+  const send = async () => ({ delivered: !!++sent })
+  await assert.rejects(limit.deliver('a', 'b', send, now), { exitCode: 3, message: /^Not sent: the messages cannot be counted\. / })
+  assert.equal(sent, 0)
+})
+
 test('the flag decides who the message is from, then the setting, and the default is agent', () => {
   const folder = mkdtempSync(join(tmpdir(), 'crosstalk-'))
   after(() => rmSync(folder, { recursive: true }))

@@ -49,18 +49,30 @@ export class LoopLimit {
     } catch {}
   }
 
+  /** Adds the line of the message, and says if the message is in the limit. When it is not, the line does not count. */
+  private take(file: string, id: string, now: number): boolean {
+    try {
+      // A full limit adds no line, so an agent that tries again and again does not make the file grow.
+      if (this.counted(file, now).length >= MAX_MESSAGES) return false
+      mkdirSync(this.folder, { recursive: true })
+      appendFileSync(file, `${now} ${id}\n`)
+      const place = this.counted(file, now).indexOf(id)
+      if (place >= 0 && place < MAX_MESSAGES) return true
+    } catch (error) {
+      this.undo(file, id)
+      throw new CrosstalkError(`Not sent: the messages cannot be counted. ${(error as Error).message}`, EXIT.notDelivered)
+    }
+    this.undo(file, id)
+    return false
+  }
+
   /** Counts the message, then runs `send`. The message does not count when `send` does not deliver it. */
   async deliver(a: string, b: string, send: () => Promise<Delivery>, now = Date.now()): Promise<Delivery> {
     const file = this.file(a, b)
-    // A full limit adds no line, so an agent that tries again and again does not make the file grow.
-    if (this.counted(file, now).length >= MAX_MESSAGES) throw refused()
     const id = randomUUID()
-    mkdirSync(this.folder, { recursive: true })
-    appendFileSync(file, `${now} ${id}\n`)
+    if (!this.take(file, id, now)) throw refused()
     let isDelivered = false
     try {
-      const place = this.counted(file, now).indexOf(id)
-      if (place < 0 || place >= MAX_MESSAGES) throw refused()
       const delivery = await send()
       isDelivered = delivery.delivered
       return delivery
