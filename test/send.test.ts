@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -215,6 +215,17 @@ test('a message that was not delivered does not use up the limit', async () => {
   }
   for (let i = 0; i < MAX_MESSAGES; i++) await limit.deliver('a', 'b', deliver, now)
   await assert.rejects(limit.deliver('a', 'b', deliver, now), /Not sent/)
+})
+
+test('the reason of a failed delivery stays when the counter file cannot be written', async () => {
+  const limit = loopLimit()
+  const failed = async () => {
+    rmSync(limit.folder, { recursive: true })
+    return { delivered: false, reason: 'busy' }
+  }
+  const delivery = await limit.deliver('a', 'b', failed, now)
+  mkdirSync(limit.folder)
+  assert.deepEqual(delivery, { delivered: false, reason: 'busy' })
 })
 
 test('the flag decides who the message is from, then the setting, and the default is agent', () => {

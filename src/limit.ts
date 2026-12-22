@@ -42,6 +42,13 @@ export class LoopLimit {
     return lines.filter(([time, id]) => Number(time) > now - WINDOW_MS && !(id && undone.has(id))).map(([, id]) => id)
   }
 
+  /** Without the line the message counts for 10 minutes. That is safe, and an error here would hide why the message was not delivered. */
+  private undo(file: string, id: string): void {
+    try {
+      appendFileSync(file, `${UNDO} ${id}\n`)
+    } catch {}
+  }
+
   /** Counts the message, then runs `send`. The message does not count when `send` does not deliver it. */
   async deliver(a: string, b: string, send: () => Promise<Delivery>, now = Date.now()): Promise<Delivery> {
     const file = this.file(a, b)
@@ -58,7 +65,7 @@ export class LoopLimit {
       isDelivered = delivery.delivered
       return delivery
     } finally {
-      if (!isDelivered) appendFileSync(file, `${UNDO} ${id}\n`)
+      if (!isDelivered) this.undo(file, id)
     }
   }
 }
