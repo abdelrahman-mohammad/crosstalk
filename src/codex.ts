@@ -113,15 +113,14 @@ function isFolder(item: Dirent, path: string): boolean {
   }
 }
 
-/** One spelling for each folder, also through links. Without a real path it is the path itself, and the read of the folder shows the error. */
+/** One spelling for each folder, also through links. A folder that is gone keeps its own path, and an error that stays is shown. */
 function realPath(folder: string): string {
-  // Only the native function gives one spelling for a path on Windows. Some drives do not support it, and there the other one still finds a link back.
-  for (const find of [realpathSync.native, realpathSync]) {
-    try {
-      return find(folder)
-    } catch {}
+  try {
+    // Only the native function gives one spelling for a path on Windows, but some drives do not support it.
+    return realpathSync.native(folder)
+  } catch {
+    return ifNotRemoved(() => realpathSync(folder)) ?? folder
   }
-  return folder
 }
 
 /**
