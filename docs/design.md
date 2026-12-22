@@ -33,7 +33,7 @@ The second line says that the sender does not see the conversation, because a re
 
 Limits:
 
-- 20 messages in 10 minutes between two sessions. Claude Code limits loops for each sender, but each crosstalk message comes from a new process, so that limit probably does not see a loop (assumed). The counter is in `%LOCALAPPDATA%/crosstalk/` and holds addresses and times, not text.
+- 20 messages in 10 minutes between two sessions. Claude Code limits loops for each sender, but each crosstalk message comes from a new process, so that limit probably does not see a loop (assumed). A message counts from before its delivery, so messages that start at the same time cannot all pass. If it is not delivered, it does not count. A command that is stopped during the delivery counts, because the message can be in the queue. The counter is one file for each pair in `%LOCALAPPDATA%/crosstalk/`. It holds times and random ids, not text, and its name is a hash of the two addresses. crosstalk never makes the file shorter, because that could remove the line of a command that just started.
 - 20,000 characters, because a Windows command line ends at about 32,000.
 - Programs start without a shell, so message text is never read as a command.
 - Each agent program starts with its full path, from the absolute folders of `PATH` or from its default folder.
