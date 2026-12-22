@@ -9,9 +9,13 @@ export interface RunResult {
   stderr: string
 }
 
-/** The folders of `PATH`, in their order. A `;` between quotes is a part of the folder name. */
+/**
+ * The folders of `PATH`, in their order. A `;` in a quoted folder is a part of its name.
+ * Quotes enclose a folder only from the start of its entry. An inner quote stays, because a name that is cut there is another folder.
+ * A `'` can also be the last character of a folder name, so it goes only when one starts the entry.
+ */
 export const pathFolders = (): string[] =>
-  ((process.env.PATH ?? '').match(/(?:"[^"]*"|[^;"])+/g) ?? []).map((folder) => folder.replaceAll('"', ''))
+  ((process.env.PATH ?? '').match(/(?:"[^"]*"|'[^']*')[^;]*|[^;]+/g) ?? []).map((entry) => entry.replace(/^'(.*?)'?$|^"?(.*?)"?$/, '$1$2'))
 
 /**
  * Whether a folder names its drive or network share.

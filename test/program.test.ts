@@ -38,10 +38,27 @@ test('a program comes from the first absolute folder of PATH that has it', (t) =
   assert.equal(findProgram('tool'), undefined)
 })
 
-test('a quoted folder of PATH can have a semicolon in its name', () => {
-  const folder = folderWith('one;two', 'tool.exe')
-  process.env.PATH = `${join(home, 'nothing')};"${folder}"`
-  assert.equal(findProgram('tool'), join(folder, 'tool.exe'))
+test('a quote encloses a folder of PATH only at the start of its entry', () => {
+  const [bin, semicolon] = [folderWith('bin', 'tool.exe'), folderWith('three;four', 'tool.exe')]
+  const forms: [path: string, folder?: string][] = [
+    [bin, bin],
+    [`'${bin}'`, bin],
+    [`"${bin}"`, bin],
+    [`C:\\x;"${semicolon}"`, semicolon],
+    [`C:\\x;'${semicolon}'`, semicolon],
+    [`C:\\a";${bin};"C:\\c`, bin],
+    [`C:\\a";${bin}`, bin],
+    [`"${bin};C:\\c`, bin],
+    [`${bin}"`, bin],
+    // Each of these names another folder than `bin`, or none.
+    [`${bin}\\"child`],
+    [`${bin}\\"child;"C:\\c"`],
+    [`${bin}'`],
+  ]
+  for (const [path, folder] of forms) {
+    process.env.PATH = path
+    assert.equal(findProgram('tool'), folder && join(folder, 'tool.exe'), path)
+  }
 })
 
 test('a link without a target does not hide a program in a later folder', () => {
