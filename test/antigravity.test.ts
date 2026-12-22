@@ -79,14 +79,14 @@ after(() => fs.rmSync(home, { recursive: true }))
 type Conversations = Record<string, 'RUNNING' | 'IDLE'>
 
 /** A local server of the App or of the CLI, with its file. It records the conversations that get a message as the user. */
-async function serve(folder: string, pid: number, conversations: Conversations | 'fails') {
+async function serve(folder: string, pid: number, conversations: Conversations | 'fails', title = (id: string) => `Title ${id[7]}`) {
   const asUser: string[] = []
   const server = createServer(async (request, response) => {
     let body = ''
     for await (const part of request) body += part
     if (conversations === 'fails') return response.writeHead(500).end()
     if (request.url!.endsWith('/SendUserCascadeMessage')) asUser.push(JSON.parse(body).cascadeId)
-    const rows = Object.entries(conversations).map(([id, state]) => ({ id, annotations: { title: `Title ${id[7]}` }, state: { runState: `RUN_STATE_${state}` } }))
+    const rows = Object.entries(conversations).map(([id, state]) => ({ id, annotations: { title: title(id) }, state: { runState: `RUN_STATE_${state}` } }))
     response.end(JSON.stringify({ conversations: rows }))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -161,6 +161,17 @@ test('a conversation that two processes have open gets no message, also when onl
     assert.equal((await antigravity.send(red, 'hello', '')).delivered, false)
   }
   assert.equal(sent.length, 0)
+})
+
+test('a conversation that two processes have open is a problem of the list, so a title that also names another session is not clear', async () => {
+  await serve(cli, first, { [red]: 'IDLE', [blue]: 'IDLE' }, () => 'Same title')
+  conversation(red, [first, DEAD])
+  conversation(blue, [first])
+  const problems: string[] = []
+  assert.deepEqual((await antigravity.list((problem) => problems.push(problem))).map(({ id }) => id), [blue])
+  assert.match(problems.join(), new RegExp(`${red}.*More than one process`))
+  await assert.rejects(running('Same title'), { exitCode: EXIT.unavailable, message: /is not clear.*More than one process/ })
+  assert.equal((await running(blue)).id, blue)
 })
 
 test('one command looks for the owners one time', async () => {

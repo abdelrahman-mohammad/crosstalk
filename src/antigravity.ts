@@ -267,13 +267,14 @@ async function deliver(id: string, give: (server: Server) => Promise<Delivery>):
   return give(route.server)
 }
 
+const CONTESTED =
+  'More than one process has it open, so its owner is not known. A virus scanner or another crosstalk command can cause this for a short time. Try again.'
+
 function unreachable(idStart: string): string | undefined {
   const ids = (ifPresent(() => readdirSync(join(agy.folder, 'brain'))) ?? []).filter((id) => id.startsWith(idStart))
   if (ids.length !== 1) return
   if (!isLocked(lockPath(ids[0]!))) return CLOSED
-  if (contested.includes(ids[0]!)) {
-    return 'More than one process has it open, so its owner is not known. A virus scanner or another crosstalk command can cause this for a short time. Try again.'
-  }
+  if (contested.includes(ids[0]!)) return CONTESTED
   if (isComplete) return 'The process that has it open has no local server, as with "agy -p".'
 }
 
@@ -293,7 +294,8 @@ export const antigravity: Provider = {
   async list(onProblem) {
     const result = await searchOnce()
     if (!result) throw new CrosstalkError(NOT_RUNNING, EXIT.unavailable)
-    if (onProblem) result.problems.forEach(onProblem)
+    // A contested conversation is not in the list, and its title could also be the title of one that is.
+    if (onProblem) [...result.problems, ...result.contested.map((id) => `antigravity:${id} is not in the list. ${CONTESTED}`)].forEach(onProblem)
     return result.routes.map(({ session }) => session)
   },
 
