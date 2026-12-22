@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, test } from 'node:test'
@@ -25,18 +26,41 @@ test('a program comes from the first absolute folder of PATH that has it', (t) =
   const cwd = process.cwd()
   process.chdir(home)
   t.after(() => process.chdir(cwd))
-  process.env.PATH = ['', '.', 'second', second.slice(2), join(home, 'nothing'), empty, `"${first}"`, second].join(';')
+  const [drive, path] = [second.slice(0, 2), second.slice(2)]
+  // `join` changes a path with three separators at its start to a path without a drive.
+  const relative = ['', '.', 'second', `${drive}second`, path, `\\\\${path}`, `//${path}`]
+  process.env.PATH = [...relative, join(home, 'nothing'), empty, `"${first}"`, second].join(';')
   assert.equal(findProgram('tool'), join(first, 'tool.exe'))
   assert.equal(findProgram('tool', [second]), join(second, 'tool.exe'))
+  assert.equal(findProgram('tool', [`\\\\?\\${second}`]), `\\\\?\\${join(second, 'tool.exe')}`)
   assert.equal(findProgram('other'), undefined)
   delete process.env.PATH
   assert.equal(findProgram('tool'), undefined)
 })
 
-test('a link that Node cannot follow is a program, as an app alias of Windows is', () => {
-  const folder = folderWith('alias')
-  fs.symlinkSync(join(home, 'nothing'), join(folder, 'tool.exe'), 'junction')
-  assert.equal(findProgram('tool', [folder]), join(folder, 'tool.exe'))
+test('a quoted folder of PATH can have a semicolon in its name', () => {
+  const folder = folderWith('one;two', 'tool.exe')
+  process.env.PATH = `${join(home, 'nothing')};"${folder}"`
+  assert.equal(findProgram('tool'), join(folder, 'tool.exe'))
+})
+
+test('a link without a target does not hide a program in a later folder', () => {
+  const [broken, good] = [folderWith('broken'), folderWith('good', 'tool.exe')]
+  fs.symlinkSync(join(home, 'nothing'), join(broken, 'tool.exe'), 'junction')
+  assert.equal(findProgram('tool', [broken, good]), join(good, 'tool.exe'))
+})
+
+test('an app alias of Windows is a program, although Node cannot follow it', (t) => {
+  const refuse = () => {
+    throw Object.assign(new Error('EACCES: permission denied, stat'), { code: 'EACCES' })
+  }
+  const stat = t.mock.method(fs, 'statSync', refuse)
+  syncBuiltinESMExports()
+  t.after(() => {
+    stat.mock.restore()
+    syncBuiltinESMExports()
+  })
+  assert.equal(findProgram('tool', [home]), join(home, 'tool.exe'))
 })
 
 test('a program that is only in the current folder counts as not installed', () => {

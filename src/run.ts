@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { lstatSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { join } from 'node:path'
 
 export interface RunResult {
@@ -9,18 +9,22 @@ export interface RunResult {
   stderr: string
 }
 
-/** The folders of `PATH`, in their order. */
-export const pathFolders = (): string[] => (process.env.PATH ?? '').split(';').map((folder) => folder.replaceAll('"', ''))
+/** The folders of `PATH`, in their order. A `;` between quotes is a part of the folder name. */
+export const pathFolders = (): string[] =>
+  ((process.env.PATH ?? '').match(/(?:"[^"]*"|[^;"])+/g) ?? []).map((folder) => folder.replaceAll('"', ''))
 
-/** Whether a folder names its drive or network share. `isAbsolute` also accepts `\tools`, a folder of the current drive. */
-const isFullPath = (folder: string): boolean => /^([a-z]:[\\/]|[\\/]{2})/i.test(folder)
+/**
+ * Whether a folder names its drive or network share.
+ * `isAbsolute` also accepts `\tools`, and `join` changes `\\\tools` to it: both are folders of the current drive.
+ */
+const isFullPath = (folder: string): boolean => /^([a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(folder)
 
 function isProgram(path: string): boolean {
   try {
-    // An app alias of Windows is a link that Node cannot follow, so `existsSync` does not find it.
-    return !lstatSync(path).isDirectory()
-  } catch {
-    return false
+    return !statSync(path).isDirectory()
+  } catch (error) {
+    // Node cannot follow an app alias of Windows and gives this code, but the alias starts as a program.
+    return (error as NodeJS.ErrnoException).code === 'EACCES'
   }
 }
 
