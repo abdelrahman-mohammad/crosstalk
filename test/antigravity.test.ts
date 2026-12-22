@@ -283,6 +283,17 @@ async function listen(answer: RequestListener): Promise<number> {
   return (server.address() as AddressInfo).port
 }
 
+/** Runs the real command in its own process, because the exit code of a promise that never settles shows only there. */
+async function command(args: string[], env: NodeJS.ProcessEnv) {
+  const cliFile = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+  const child = childProcess.spawn(process.execPath, [cliFile, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let [stdout, stderr] = ['', '']
+  child.stdout.on('data', (part) => (stdout += part))
+  child.stderr.on('data', (part) => (stderr += part))
+  const [code] = await once(child, 'close')
+  return { code, stdout, stderr }
+}
+
 test('a call to the local server does not go to a proxy', async () => {
   await serve(app, first, { [red]: 'IDLE' })
   let proxied = 0
@@ -293,13 +304,23 @@ test('a call to the local server does not go to a proxy', async () => {
   const { NO_PROXY, no_proxy, ...rest } = process.env
   // Node reads these variables only when it starts.
   const env = { ...rest, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy, http_proxy: proxy }
-  const cliFile = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
-  const child = childProcess.spawn(process.execPath, [cliFile, 'list', '--provider', 'antigravity'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
-  let output = ''
-  child.stdout.on('data', (part) => (output += part))
-  await once(child, 'close')
+  const { stdout } = await command(['list', '--provider', 'antigravity'], env)
   assert.equal(proxied, 0)
-  assert.match(output, new RegExp(red))
+  assert.match(stdout, new RegExp(red))
+})
+
+test('a server that closes the connection without an answer gives an error and exit code 4', async () => {
+  for (const method of ['ListConversations', 'SendUserCascadeMessage']) {
+    const port = await listen((request, response) => {
+      if (request.url!.endsWith(method)) response.writeHead(101, { connection: 'Upgrade', upgrade: 'other' }).end()
+      else response.end(JSON.stringify({ conversations: [{ id: red }] }))
+    })
+    fs.rmSync(join(app, 'daemon'), { recursive: true, force: true })
+    serverFile(app, first, port)
+    const { code, stdout, stderr } = await command(['send', `antigravity:${red}`, 'hello', '--as', 'user'], process.env)
+    assert.equal(code, EXIT.unavailable, `${method}: ${stdout}${stderr}`)
+    assert.match(stderr, new RegExp(`did not answer ${method}: The connection closed without an answer`))
+  }
 })
 
 const call = (port: number, token = TOKEN) => callServer({ program: appInfo, pid: first, port, token }, 'ListConversations', {})

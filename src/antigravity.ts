@@ -78,7 +78,11 @@ async function post(port: number, path: string, headers: Record<string, string>,
   const signal = AbortSignal.timeout(15_000)
   try {
     const response = await new Promise<IncomingMessage>((resolve, reject) => {
-      request({ host: '127.0.0.1', port, path, method: 'POST', headers, agent: new Agent(), signal }, resolve).on('error', reject).end(JSON.stringify(body))
+      request({ host: '127.0.0.1', port, path, method: 'POST', headers, agent: new Agent(), signal }, resolve)
+        .on('error', reject)
+        // Node closes a connection that switches to another protocol (HTTP 101) with no response and no error. Without this, the promise never settles.
+        .on('close', () => reject(new Error('The connection closed without an answer.')))
+        .end(JSON.stringify(body))
     })
     const { statusCode = 0 } = response
     if (statusCode < 200 || statusCode > 299) {
