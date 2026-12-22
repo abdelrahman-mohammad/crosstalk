@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { stateFolder } from './config.ts'
-import { ifPresent } from './files.ts'
+import { ifNotRemoved, ifPresent } from './files.ts'
 import { readClaude } from './reader.ts'
 import { findProgram, run } from './run.ts'
 import { CrosstalkError, EXIT, type Provider, type Session, type State } from './types.ts'
@@ -58,13 +58,13 @@ export const claude: Provider = {
       .filter((row) => row.pid && row.sessionId)
       .map((row): Session => {
         const path = transcriptPath(row.sessionId)
-        const updated = path && ifPresent(() => statSync(path))?.mtime.toISOString()
+        const updated = path && ifNotRemoved(() => statSync(path))?.mtime.toISOString()
         return { provider: 'claude', id: row.sessionId, title: row.name, state: stateOf(row), folder: row.cwd, updated }
       })
   },
 
   find(idStart) {
-    const files = projectFolders().flatMap((folder) => ifPresent(() => readdirSync(folder)) ?? [])
+    const files = projectFolders().flatMap((folder) => ifNotRemoved(() => readdirSync(folder)) ?? [])
     const ids = files.filter((file) => file.endsWith('.jsonl') && file.startsWith(idStart)).map((file) => file.slice(0, -'.jsonl'.length))
     return [...new Set(ids)]
   },

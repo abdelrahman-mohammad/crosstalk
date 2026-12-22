@@ -3,7 +3,7 @@ import { closeSync, type Dirent, existsSync, fstatSync, openSync, readdirSync, r
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { ifPresent } from './files.ts'
+import { ifNotRemoved, ifPresent } from './files.ts'
 import { isLocked } from './lock.ts'
 import { codexBase, readCodex } from './reader.ts'
 import { findProgram, run } from './run.ts'
@@ -106,10 +106,20 @@ interface Rollout {
 function isFolder(item: Dirent, path: string): boolean {
   if (!item.isSymbolicLink()) return item.isDirectory()
   try {
-    return ifPresent(() => statSync(path))?.isDirectory() ?? false
+    return ifNotRemoved(() => statSync(path))?.isDirectory() ?? false
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ELOOP') return false
     throw error
+  }
+}
+
+/** One spelling for each folder, also through links. Without a real path it is the path itself, and the read of the folder shows the error. */
+function realPath(folder: string): string {
+  try {
+    // Only the native function gives one spelling for a path on Windows.
+    return realpathSync.native(folder)
+  } catch {
+    return folder
   }
 }
 
@@ -118,11 +128,13 @@ function isFolder(item: Dirent, path: string): boolean {
  * The recursive mode of `readdirSync` stops when one folder disappears.
  */
 function filesBelow(folder: string, done: Set<string>): Dirent[] {
-  // Only the native function gives one spelling for a path on Windows.
-  const real = ifPresent(() => realpathSync.native(folder))
-  if (!real || done.has(real)) return []
+  const real = realPath(folder)
+  if (done.has(real)) return []
+  const items = ifNotRemoved(() => readdirSync(folder, { withFileTypes: true }))
+  if (!items) return []
+  // Only now, because a link that disappears before the read must not hide its target.
   done.add(real)
-  return (ifPresent(() => readdirSync(folder, { withFileTypes: true })) ?? []).flatMap((item) => {
+  return items.flatMap((item) => {
     const path = join(folder, item.name)
     return isFolder(item, path) ? filesBelow(path, done) : [item]
   })
