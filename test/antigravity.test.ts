@@ -262,7 +262,7 @@ test('agentapi is never a program in the current folder', async () => {
     assert.equal(fresh.agy.agentapi(), undefined)
     for (const program of [fresh.app, fresh.agy]) {
       const missing = { exitCode: EXIT.unavailable, message: `The agentapi program of the ${program.name} is not in its default folder.` }
-      await assert.rejects(fresh.agentapi({ program, port: 1, token: TOKEN }, []), missing)
+      await assert.rejects(fresh.agentapi({ program, pid: 1, port: 1, token: TOKEN }, []), missing)
     }
     write('', home, 'agy.exe')
     assert.equal(fresh.agy.agentapi(), join(home, 'agy.exe'))
